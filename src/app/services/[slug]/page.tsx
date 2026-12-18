@@ -1,7 +1,7 @@
 import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CheckCircle2, ArrowRight, Layers, Sparkles } from "lucide-react";
+import { ArrowRight, Sparkles } from "lucide-react";
 import { createClient } from "@supabase/supabase-js";
 import ContactForm from "@/components/ContactForm";
 import FaqAccordion from "@/components/FaqAccordion";
@@ -24,6 +24,7 @@ interface ServiceData {
   category: string;
   h1: string;
   introParagraphs: string[];
+  content?: string;
   featuresSection: {
     title: string;
     intro?: string;
@@ -59,7 +60,52 @@ function cleanHtmlContent(htmlString: string): string {
     .replace(/target="_blank"/g, "")
     .replace(/rel="[^"]*"/g, "")
     .replace(/rel='[^']*'/g, "")
-    .replace(/\s+/g, " "); // Clean up extra spaces left behind
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Builds a single-column blog HTML fallback from legacy JSONB sections
+ * for services that haven't been saved to `content` yet.
+ */
+function buildFallbackArticleHtml(service: ServiceData): string {
+  const parts: string[] = [];
+
+  if (service.featuresSection?.list?.length) {
+    parts.push(`<h2>${service.featuresSection.title || "Key Features"}</h2>`);
+    if (service.featuresSection.intro) {
+      parts.push(`<p>${service.featuresSection.intro}</p>`);
+    }
+    for (const feat of service.featuresSection.list) {
+      parts.push(`<h3>${feat.title}</h3>`);
+      if (feat.desc) parts.push(feat.desc);
+    }
+    if (service.featuresSection.outro) {
+      parts.push(`<p>${service.featuresSection.outro}</p>`);
+    }
+  }
+
+  if (service.subServices?.length) {
+    parts.push(`<h2>Sub-Services</h2>`);
+    for (const sub of service.subServices) {
+      parts.push(`<h3>${sub.title}</h3>`);
+      if (sub.desc) parts.push(sub.desc);
+    }
+  }
+
+  if (service.comparisonSection?.data?.length) {
+    parts.push(`<h2>${service.comparisonSection.title || "Comparison"}</h2>`);
+    const rows = service.comparisonSection.data
+      .map(
+        (row) =>
+          `<tr><td><strong>${row.feature}</strong></td><td>${row.generic}</td><td>${row.clearby}</td></tr>`
+      )
+      .join("");
+    parts.push(
+      `<table><thead><tr><th>Feature</th><th>Generic Online Services</th><th>E-Clearby Research Consulting</th></tr></thead><tbody>${rows}</tbody></table>`
+    );
+  }
+
+  return parts.join("\n");
 }
 
 // Wrap the data fetching function in React's cache to avoid double-fetching
@@ -98,6 +144,7 @@ const getService = cache(async (slug: string): Promise<ServiceData | null> => {
     category: resolvedData.category,
     h1: resolvedData.h1 || resolvedData.title,
     introParagraphs: resolvedData.intro_paragraphs || [],
+    content: resolvedData.content || "",
     featuresSection: resolvedData.features_section || { title: "", list: [] },
     subServices: resolvedData.sub_services || [],
     comparisonSection: resolvedData.comparison_section,
@@ -150,6 +197,10 @@ export default async function ServiceDetailPage({
   }
 
   const breadcrumbLabel = service.subMenu || service.h1 || service.title;
+  const articleHtml =
+    service.content && service.content.trim().length > 0
+      ? service.content
+      : buildFallbackArticleHtml(service);
 
   return (
     <div className="w-full flex flex-col bg-brand-light text-brand-dark overflow-x-hidden">
@@ -221,158 +272,24 @@ export default async function ServiceDetailPage({
         </div>
       </section>
 
-      {/* 3. FEATURES SECTION */}
-      {service.featuresSection &&
-        service.featuresSection.list &&
-        service.featuresSection.list.length > 0 && (
-          <section className="w-full py-20 px-4 sm:px-6 lg:px-8 bg-brand-light">
-            <div className="max-w-7xl mx-auto text-center mb-16">
-              <h2 className="text-3xl md:text-4xl font-serif font-bold text-brand-purple mb-3">
-                {service.featuresSection.title}
-              </h2>
-              {service.featuresSection.intro && (
-                <p className="text-gray-600 text-sm max-w-2xl mx-auto">
-                  {service.featuresSection.intro}
-                </p>
-              )}
-            </div>
-
-            <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {service.featuresSection.list.map((feat, idx) => (
-                <div
-                  key={idx}
-                  className="bg-white p-8 border border-gray-200 shadow-sm hover:shadow-md transition rounded-sm flex flex-col justify-start group"
-                >
-                  <div className="w-12 h-12 rounded-full bg-brand-gold/10 border border-brand-gold/20 flex items-center justify-center text-brand-gold mb-5 group-hover:bg-brand-purple group-hover:text-white transition-colors duration-300">
-                    <CheckCircle2 className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-lg font-serif font-bold text-brand-purple mb-3 group-hover:text-brand-gold transition-colors">
-                    {feat.title}
-                  </h3>
-                  <div
-                    className="text-xs text-gray-600 leading-relaxed [&_p]:mb-2 [&_a]:underline [&_a]:text-brand-purple"
-                    dangerouslySetInnerHTML={{
-                      __html: cleanHtmlContent(feat.desc),
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-
-            {service.featuresSection.outro && (
-              <p className="max-w-3xl mx-auto text-center text-sm text-gray-600 mt-12">
-                {service.featuresSection.outro}
-              </p>
-            )}
-          </section>
-        )}
-
-      {/* 4. SUB-SERVICES / MODULES SECTION */}
-      {service.subServices && service.subServices.length > 0 && (
-        <section className="w-full py-20 px-4 sm:px-6 lg:px-8 bg-white border-t border-gray-200">
-          <div className="max-w-7xl mx-auto text-center mb-16">
-            <span className="text-xs font-bold text-brand-gold uppercase tracking-widest block mb-2">
-              Specialized Modules
-            </span>
-            <h2 className="text-3xl md:text-4xl font-serif font-bold text-brand-purple mb-3">
-              Sub-Services
-            </h2>
-          </div>
-
-          <div className="max-w-7xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {service.subServices.map((sub, idx) => (
-              <div
-                key={idx}
-                className="bg-brand-light p-6 border border-gray-200 rounded-sm shadow-sm hover:shadow-md transition flex flex-col justify-between group"
-              >
-                <div>
-                  <div className="flex items-center gap-2 mb-3 text-brand-gold">
-                    <Layers className="w-4 h-4" />
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
-                      Module 0{idx + 1}
-                    </span>
-                  </div>
-                  <h3 className="font-serif font-bold text-brand-purple text-base mb-2 group-hover:text-brand-gold transition-colors">
-                    {sub.title}
-                  </h3>
-                  <div
-                    className="text-xs text-gray-600 leading-relaxed [&_p]:mb-2 [&_a]:underline [&_a]:text-brand-purple"
-                    dangerouslySetInnerHTML={{
-                      __html: cleanHtmlContent(sub.desc),
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+      {/* 3. BLOG-STYLE SERVICE DETAILED CONTENT (MATCHING BLOG PAGE) */}
+      {articleHtml.trim().length > 0 && (
+        <section className="w-full py-20 px-4 sm:px-6 lg:px-8 bg-brand-light border-b border-gray-200">
+          <article className="max-w-4xl mx-auto w-full bg-white p-8 md:p-12 border border-gray-200 rounded-sm shadow-sm overflow-x-auto">
+            <div
+              className="prose prose-purple max-w-none text-sm text-gray-700 leading-relaxed [&_p]:mb-4 [&_h2]:text-2xl [&_h2]:font-serif [&_h2]:font-bold [&_h2]:text-brand-purple [&_h2]:mt-8 [&_h2]:mb-4 [&_h3]:text-xl [&_h3]:font-serif [&_h3]:font-bold [&_h3]:text-brand-purple [&_h3]:mt-6 [&_h3]:mb-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-2 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:space-y-2 [&_ol]:mb-4 [&_li]:text-gray-700 [&_a]:text-brand-purple [&_a]:underline [&_table]:w-full [&_table]:border-collapse [&_table]:my-6 [&_table]:text-sm [&_th]:bg-brand-purple [&_th]:text-white [&_th]:font-semibold [&_th]:p-3 [&_th]:text-left [&_th]:border [&_th]:border-brand-purple [&_td]:p-3 [&_td]:border [&_td]:border-gray-200 [&_td]:text-gray-700 [&_tr:nth-child(even)_td]:bg-gray-50"
+              dangerouslySetInnerHTML={{
+                __html: cleanHtmlContent(articleHtml),
+              }}
+            />
+          </article>
         </section>
       )}
 
-      {/* 5. COMPARISON TABLE */}
-      {service.comparisonSection &&
-        service.comparisonSection.data &&
-        service.comparisonSection.data.length > 0 && (
-          <section className="w-full py-20 px-4 sm:px-6 lg:px-8 bg-[#24133A] text-white">
-            <div className="max-w-6xl mx-auto text-center mb-12">
-              <h2 className="text-3xl md:text-4xl font-serif font-bold text-white mb-3">
-                {service.comparisonSection.title}
-              </h2>
-              <p className="text-gray-300 text-sm">
-                See how our professional academic advisory compares to generic
-                online alternatives.
-              </p>
-            </div>
-
-            <div className="max-w-5xl mx-auto overflow-x-auto bg-brand-purple/50 rounded-sm border border-brand-gold/20 p-6 shadow-xl">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-white/20 text-brand-gold">
-                    <th className="py-4 px-6 uppercase tracking-wider text-[11px] font-bold">
-                      Feature
-                    </th>
-                    <th className="py-4 px-6 uppercase tracking-wider text-[11px] font-bold">
-                      Generic Online Services
-                    </th>
-                    <th className="py-4 px-6 uppercase tracking-wider text-[11px] font-bold">
-                      E-Clearby Research Consulting
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10 text-xs text-gray-200">
-                  {service.comparisonSection.data.map((row, idx) => (
-                    <tr
-                      key={idx}
-                      className="hover:bg-white/5 transition-colors"
-                    >
-                      <td className="py-4 px-6 font-bold text-white">
-                        {row.feature}
-                      </td>
-                      <td className="py-4 px-6 text-gray-400">
-                        <div
-                          dangerouslySetInnerHTML={{
-                            __html: cleanHtmlContent(row.generic),
-                          }}
-                        />
-                      </td>
-                      <td className="py-4 px-6 text-brand-gold font-semibold">
-                        <div
-                          dangerouslySetInnerHTML={{
-                            __html: cleanHtmlContent(row.clearby),
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
-
-      {/* 6. FAQ */}
+      {/* 4. FAQ */}
       <FaqAccordion faqs={service.faqs} />
 
-      {/* 7. CTA SECTION */}
+      {/* 5. CTA SECTION */}
       <section className="w-full py-24 bg-brand-purple text-white px-4 sm:px-6 lg:px-8 text-center border-t border-brand-gold/20">
         <div className="max-w-4xl mx-auto">
           <span className="text-xs font-bold text-white tracking-widest uppercase block mb-3">
@@ -398,7 +315,7 @@ export default async function ServiceDetailPage({
         </div>
       </section>
 
-      {/* 8. BLOG CAROUSEL */}
+      {/* 6. BLOG CAROUSEL */}
       <BlogCarousel />
     </div>
   );
