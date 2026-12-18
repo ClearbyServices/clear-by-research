@@ -19,7 +19,7 @@ const supabase = createClient(
 interface CityVariant {
   slug: string;
   city: string;
-  sub_menu?: string;
+  sub_menu: string | null;
 }
 
 interface ServiceData {
@@ -178,7 +178,11 @@ async function getCityVariants(groupKey?: string | null): Promise<CityVariant[]>
 
   if (!data) return [];
 
-  return data.filter((item): item is CityVariant => Boolean(item.city));
+  return data.flatMap((item) =>
+    item.city
+      ? [{ slug: item.slug, city: item.city, sub_menu: item.sub_menu ?? null }]
+      : []
+  );
 }
 
 export async function generateMetadata({
