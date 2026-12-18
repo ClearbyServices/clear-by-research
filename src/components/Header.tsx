@@ -8,15 +8,18 @@ const supabase = createClient(
 
 export default async function Header() {
   const { data: services } = await supabase
-    .from('services')
-    .select('slug, h1, category, sub_menu, menu_order')
-    .order('menu_order', { ascending: true });
+    .from("services")
+    .select("slug, h1, category, sub_menu, menu_order, show_in_nav")
+    .eq("show_in_nav", true)
+    .order("menu_order", { ascending: true });
 
   const serviceList = services || [];
 
   const filterServices = (keyword: string) => {
-    return serviceList.filter((s) => 
-      s.category && s.category.toLowerCase().trim().includes(keyword.toLowerCase().trim())
+    return serviceList.filter(
+      (s) =>
+        s.category &&
+        s.category.toLowerCase().trim().includes(keyword.toLowerCase().trim())
     );
   };
 
@@ -36,7 +39,7 @@ export default async function Header() {
   const academicSupport = filterServices("Academic Support");
 
   return (
-    <HeaderClient 
+    <HeaderClient
       services={serviceList}
       mastersServices={mastersServices}
       researchPlanning={researchPlanning}

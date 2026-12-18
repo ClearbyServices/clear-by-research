@@ -1,7 +1,7 @@
 import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, MapPin, Sparkles } from "lucide-react";
 import { createClient } from "@supabase/supabase-js";
 import ContactForm from "@/components/ContactForm";
 import FaqAccordion from "@/components/FaqAccordion";
@@ -16,6 +16,12 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
 );
 
+interface CityVariant {
+  slug: string;
+  city: string;
+  sub_menu?: string;
+}
+
 interface ServiceData {
   slug: string;
   title: string;
@@ -25,6 +31,8 @@ interface ServiceData {
   h1: string;
   introParagraphs: string[];
   content?: string;
+  city?: string | null;
+  group_key?: string | null;
   featuresSection: {
     title: string;
     intro?: string;
@@ -145,6 +153,8 @@ const getService = cache(async (slug: string): Promise<ServiceData | null> => {
     h1: resolvedData.h1 || resolvedData.title,
     introParagraphs: resolvedData.intro_paragraphs || [],
     content: resolvedData.content || "",
+    city: resolvedData.city || null,
+    group_key: resolvedData.group_key || null,
     featuresSection: resolvedData.features_section || { title: "", list: [] },
     subServices: resolvedData.sub_services || [],
     comparisonSection: resolvedData.comparison_section,
@@ -156,6 +166,20 @@ const getService = cache(async (slug: string): Promise<ServiceData | null> => {
     },
   };
 });
+
+async function getCityVariants(groupKey?: string | null): Promise<CityVariant[]> {
+  if (!groupKey) return [];
+
+  const { data } = await supabase
+    .from("services")
+    .select("slug, city, sub_menu")
+    .eq("group_key", groupKey)
+    .order("menu_order", { ascending: true });
+
+  if (!data) return [];
+
+  return data.filter((item): item is CityVariant => Boolean(item.city));
+}
 
 export async function generateMetadata({
   params,
@@ -196,6 +220,8 @@ export default async function ServiceDetailPage({
     notFound();
   }
 
+  const cityVariants = await getCityVariants(service.group_key);
+
   const breadcrumbLabel = service.subMenu || service.h1 || service.title;
   const articleHtml =
     service.content && service.content.trim().length > 0
@@ -226,6 +252,35 @@ export default async function ServiceDetailPage({
             <span className="text-brand-gold text-xs font-bold tracking-widest mb-4 block flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" /> {service.category}
             </span>
+
+            {/* CITY FILTER PILLS (only shows when 2+ city variants share group_key) */}
+            {cityVariants.length > 1 && (
+              <nav
+                aria-label="Select city for this service"
+                className="flex flex-wrap items-center gap-2 mb-6"
+              >
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-gray-300 mr-1">
+                  <MapPin className="w-3.5 h-3.5 text-brand-gold" /> City:
+                </span>
+                {cityVariants.map((variant) => {
+                  const isActive = variant.slug === service.slug;
+                  return (
+                    <Link
+                      key={variant.slug}
+                      href={`/services/${variant.slug}`}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                        isActive
+                          ? "bg-brand-gold text-brand-purple shadow-sm"
+                          : "bg-white/10 text-white hover:bg-white/20 border border-white/20"
+                      }`}
+                    >
+                      {variant.city}
+                    </Link>
+                  );
+                })}
+              </nav>
+            )}
 
             <h1 className="text-3xl md:text-4xl lg:text-5xl font-serif font-bold leading-tight mb-6">
               {service.h1}

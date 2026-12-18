@@ -16,30 +16,35 @@ interface ServiceRecord {
   h1?: string;
   intro_paragraphs?: string[];
   menu_order?: number;
+  show_in_services_page?: boolean;
 }
 
 async function getServicesData() {
   // 1. Fetch header content from the dedicated page_settings table
   const { data: pageHeader } = await supabase
-    .from('page_settings')
-    .select('*')
-    .eq('page_key', 'services_page')
+    .from("page_settings")
+    .select("*")
+    .eq("page_key", "services_page")
     .single();
 
-  // 2. Fetch all actual services
+  // 2. Fetch only services meant to appear on the main /services page
   const { data, error } = await supabase
-    .from('services')
-    .select('slug, title, sub_menu, category, h1, intro_paragraphs, menu_order')
-    .order('menu_order', { ascending: true });
+    .from("services")
+    .select("slug, title, sub_menu, category, h1, intro_paragraphs, menu_order, show_in_services_page")
+    .eq("show_in_services_page", true)
+    .order("menu_order", { ascending: true });
 
   if (error) {
     console.error("Error fetching services Details:", JSON.stringify(error, null, 2));
   }
 
   const services = (data || []).map((item: ServiceRecord) => {
-    const rawDesc = item.intro_paragraphs?.[0] || "Professional academic advisory service tailored to your research milestone.";
+    const rawDesc =
+      item.intro_paragraphs?.[0] ||
+      "Professional academic advisory service tailored to your research milestone.";
     const cleanDesc = rawDesc.replace(/<\/?[^>]+(>|$)/g, "");
-    const truncatedDesc = cleanDesc.length > 110 ? cleanDesc.substring(0, 110) + "..." : cleanDesc;
+    const truncatedDesc =
+      cleanDesc.length > 110 ? cleanDesc.substring(0, 110) + "..." : cleanDesc;
 
     return {
       slug: item.slug,
@@ -53,9 +58,10 @@ async function getServicesData() {
     header: pageHeader || {
       badge: "Academic Advisory Suite",
       title: "Our Services",
-      description: "Comprehensive academic support, tailored to every milestone of your scholarly journey. From conceptualizing a research topic to refining final manuscripts for publication, our specialists ensure technical rigor and intellectual depth."
+      description:
+        "Comprehensive academic support, tailored to every milestone of your scholarly journey. From conceptualizing a research topic to refining final manuscripts for publication, our specialists ensure technical rigor and intellectual depth.",
     },
-    services
+    services,
   };
 }
 
@@ -83,8 +89,8 @@ export default async function ServicesPage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-24 w-full">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           {services.map((service) => (
-            <Link 
-              key={service.slug} 
+            <Link
+              key={service.slug}
               href={`/services/${service.slug}`}
               className="group bg-white p-8 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-2xl hover:scale-[1.02] hover:-translate-y-2 transition-all duration-300 flex flex-col justify-between relative overflow-hidden cursor-pointer"
             >
@@ -119,9 +125,14 @@ export default async function ServicesPage() {
             <h2 className="text-3xl font-serif font-bold text-white mb-2">
               Not sure which service you need?
             </h2>
-            <p className="text-gray-300 text-sm">Talk to our expert academic consultants today.</p>
+            <p className="text-gray-300 text-sm">
+              Talk to our expert academic consultants today.
+            </p>
           </div>
-          <Link href="/contact" className="bg-brand-gold text-brand-purple font-bold py-3.5 px-8 rounded-xl hover:opacity-90 transition-all shadow-lg inline-flex items-center gap-2 text-xs uppercase tracking-wider whitespace-nowrap">
+          <Link
+            href="/contact"
+            className="bg-brand-gold text-brand-purple font-bold py-3.5 px-8 rounded-xl hover:opacity-90 transition-all shadow-lg inline-flex items-center gap-2 text-xs uppercase tracking-wider whitespace-nowrap"
+          >
             Schedule a Free Consultation <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
