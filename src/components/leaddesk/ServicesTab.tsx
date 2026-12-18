@@ -10,6 +10,8 @@ import {
   Sliders,
   HelpCircle,
   BookOpen,
+  Layers,
+  Columns,
   Info,
 } from "lucide-react";
 import RichTextEditor from "@/components/leaddesk/RichTextEditor";
@@ -20,9 +22,28 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
 );
 
-type ServiceWithContent = Service & {
-  content?: string;
+type ComparisonRow = {
+  feature: string;
+  generic: string;
+  clearby: string;
+  values?: string[];
 };
+
+type ServiceWithContent = Omit<Service, "comparison_section"> & {
+  content?: string;
+  city?: string | null;
+  group_key?: string | null;
+  show_in_nav?: boolean;
+  show_in_services_page?: boolean;
+  show_in_footer?: boolean;
+  comparison_section?: {
+    title: string;
+    columns?: string[];
+    data: ComparisonRow[];
+  };
+};
+
+type ModalTabId = "seo-hero" | "features" | "comparison" | "article" | "faqs";
 
 function buildContentFromLegacy(service: ServiceWithContent): string {
   if (service.content && service.content.trim().length > 0) {
@@ -54,15 +75,31 @@ function buildContentFromLegacy(service: ServiceWithContent): string {
   }
 
   if (service.comparison_section?.data?.length) {
+    const cols = service.comparison_section.columns?.length
+      ? service.comparison_section.columns
+      : ["Feature", "Generic Online Services", "E-Clearby Research Consulting"];
+
     parts.push(`<h2>${service.comparison_section.title || "Comparison"}</h2>`);
+
+    const headerCells = cols.map((c) => `<th>${c}</th>`).join("");
     const rows = service.comparison_section.data
-      .map(
-        (row) =>
-          `<tr><td><strong>${row.feature}</strong></td><td>${row.generic}</td><td>${row.clearby}</td></tr>`
-      )
+      .map((row) => {
+        const vals = row.values?.length
+          ? row.values
+          : [row.feature, row.generic, row.clearby];
+        const cells = cols
+          .map((_, i) =>
+            i === 0
+              ? `<td><strong>${vals[i] || ""}</strong></td>`
+              : `<td>${vals[i] || ""}</td>`
+          )
+          .join("");
+        return `<tr>${cells}</tr>`;
+      })
       .join("");
+
     parts.push(
-      `<table><thead><tr><th>Feature</th><th>Generic Online Services</th><th>E-Clearby Research Consulting</th></tr></thead><tbody>${rows}</tbody></table>`
+      `<table><thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table>`
     );
   }
 
@@ -99,9 +136,7 @@ export default function ServicesTab() {
   const [showModal, setShowModal] = useState(false);
   const [editingService, setEditingService] =
     useState<ServiceWithContent | null>(null);
-  const [modalTab, setModalTab] = useState<"seo-hero" | "article" | "faqs">(
-    "seo-hero"
-  );
+  const [modalTab, setModalTab] = useState<ModalTabId>("seo-hero");
 
   // Page Header State & Modal
   const [showPageHeaderModal, setShowPageHeaderModal] = useState(false);
@@ -122,6 +157,11 @@ export default function ServicesTab() {
     meta_description: "",
     intro_paragraphs: [""],
     content: "",
+    city: "",
+    group_key: "",
+    show_in_nav: true,
+    show_in_services_page: true,
+    show_in_footer: true,
     features_section: { title: "Key Features", intro: "", list: [], outro: "" },
     sub_services: [],
     comparison_section: { title: "Why Choose Us", data: [] },
@@ -205,25 +245,28 @@ export default function ServicesTab() {
   const handleSaveHeader = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const { error } = await supabase.from("page_settings").upsert(
-      {
-        page_key: "services_page",
-        badge: pageHeader.badge,
-        title: pageHeader.title,
-        description: pageHeader.description,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "page_key" }
-    );
+    try {
+      const { error } = await supabase.from("page_settings").upsert(
+        {
+          page_key: "services_page",
+          badge: pageHeader.badge,
+          title: pageHeader.title,
+          description: pageHeader.description,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "page_key" }
+      );
 
-    if (!error) {
-      alert("Services page header updated successfully!");
-      setShowPageHeaderModal(false);
-    } else {
-      console.error("Header Update Error:", error);
-      alert(`Error updating header: ${error.message}`);
+      if (!error) {
+        alert("Services page header updated successfully!");
+        setShowPageHeaderModal(false);
+      } else {
+        console.error("Header Update Error:", error);
+        alert(`Error updating header: ${error.message}`);
+      }
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const openModal = async (service?: ServiceWithContent) => {
@@ -255,6 +298,11 @@ export default function ServicesTab() {
           ? resolvedService.intro_paragraphs
           : [""],
         content: buildContentFromLegacy(resolvedService),
+        city: resolvedService.city || "",
+        group_key: resolvedService.group_key || "",
+        show_in_nav: resolvedService.show_in_nav ?? true,
+        show_in_services_page: resolvedService.show_in_services_page ?? true,
+        show_in_footer: resolvedService.show_in_footer ?? true,
         features_section: resolvedService.features_section || {
           title: "Key Features",
           intro: "",
@@ -286,6 +334,11 @@ export default function ServicesTab() {
         meta_description: "",
         intro_paragraphs: [""],
         content: "",
+        city: "",
+        group_key: "",
+        show_in_nav: true,
+        show_in_services_page: true,
+        show_in_footer: true,
         features_section: {
           title: "Key Features",
           intro: "",
@@ -309,41 +362,52 @@ export default function ServicesTab() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const { id, ...rest } = formData;
-    const payload = { ...rest, updated_at: new Date().toISOString() };
+    try {
+      const { id, ...rest } = formData;
+      const payload = {
+        ...rest,
+        city: rest.city?.trim() || null,
+        group_key: rest.group_key?.trim() || null,
+        show_in_nav: rest.show_in_nav ?? true,
+        show_in_services_page: rest.show_in_services_page ?? true,
+        show_in_footer: rest.show_in_footer ?? true,
+        updated_at: new Date().toISOString(),
+      };
 
-    if (editingService && editingService.id) {
-      const { error } = await supabase
-        .from("services")
-        .update(payload)
-        .eq("id", editingService.id);
-      if (!error) {
-        setServices(
-          services.map((s) =>
-            s.id === editingService.id
-              ? ({ ...payload, id: editingService.id } as ServiceWithContent)
-              : s
-          )
-        );
-        setShowModal(false);
+      if (editingService && editingService.id) {
+        const { error } = await supabase
+          .from("services")
+          .update(payload)
+          .eq("id", editingService.id);
+        if (!error) {
+          setServices(
+            services.map((s) =>
+              s.id === editingService.id
+                ? ({ ...payload, id: editingService.id } as ServiceWithContent)
+                : s
+            )
+          );
+          setShowModal(false);
+        } else {
+          console.error("Supabase Update Error:", error);
+          alert(`Error updating service: ${error.message}`);
+        }
       } else {
-        console.error("Supabase Update Error:", error);
-        alert(`Error updating service: ${error.message}`);
+        const { data, error } = await supabase
+          .from("services")
+          .insert([payload])
+          .select();
+        if (!error && data) {
+          setServices([...services, data[0] as ServiceWithContent]);
+          setShowModal(false);
+        } else {
+          console.error("Supabase Insert Error:", error);
+          alert(`Error creating service: ${error?.message || "Unknown error"}`);
+        }
       }
-    } else {
-      const { data, error } = await supabase
-        .from("services")
-        .insert([payload])
-        .select();
-      if (!error && data) {
-        setServices([...services, data[0] as ServiceWithContent]);
-        setShowModal(false);
-      } else {
-        console.error("Supabase Insert Error:", error);
-        alert(`Error creating service: ${error?.message || "Unknown error"}`);
-      }
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleDelete = async (id?: string, title?: string) => {
@@ -359,8 +423,17 @@ export default function ServicesTab() {
     }
   };
 
+  const existingGroupKeys = Array.from(
+    new Set(
+      services
+        .map((s) => s.group_key?.trim())
+        .filter((k): k is string => Boolean(k))
+    )
+  );
+
+  // Sequence: Service Detailed Content placed right after Comparison Table
   const tabs: {
-    id: "seo-hero" | "article" | "faqs";
+    id: ModalTabId;
     label: string;
     icon: React.ReactNode;
   }[] = [
@@ -368,6 +441,16 @@ export default function ServicesTab() {
       id: "seo-hero",
       label: "SEO & Hero Section",
       icon: <Sliders className="w-4 h-4" aria-hidden="true" />,
+    },
+    {
+      id: "features",
+      label: "Features & Sub-services",
+      icon: <Layers className="w-4 h-4" aria-hidden="true" />,
+    },
+    {
+      id: "comparison",
+      label: "Comparison Table",
+      icon: <Columns className="w-4 h-4" aria-hidden="true" />,
     },
     {
       id: "article",
@@ -389,8 +472,8 @@ export default function ServicesTab() {
             Manage Services &amp; Landing Pages
           </h2>
           <p className="text-sm text-slate-700 mt-1">
-            Manage SEO metadata, hero content, blog-style service articles,
-            FAQs, and CTAs.
+            Manage SEO metadata, hero content, city variants, features,
+            comparisons, articles, FAQs, and CTAs.
           </p>
         </div>
         <div className="flex gap-3">
@@ -457,9 +540,21 @@ export default function ServicesTab() {
                     <p className="text-xs text-slate-600 mt-0.5">
                       /{service.slug}
                     </p>
-                    <span className="inline-block mt-2 bg-indigo-50 text-indigo-800 font-semibold px-3 py-1 rounded-full text-xs">
-                      {service.category}
-                    </span>
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      <span className="inline-block bg-indigo-50 text-indigo-800 font-semibold px-3 py-1 rounded-full text-xs">
+                        {service.category}
+                      </span>
+                      {service.city && (
+                        <span className="inline-block bg-amber-50 text-amber-800 border border-amber-200 font-semibold px-3 py-1 rounded-full text-xs">
+                          {service.city}
+                        </span>
+                      )}
+                      {service.show_in_nav === false && (
+                        <span className="inline-block bg-slate-100 text-slate-700 font-semibold px-3 py-1 rounded-full text-xs">
+                          Hidden in Nav
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="p-5 text-sm text-slate-800 font-medium">
                     {service.sub_menu || "—"}
@@ -613,8 +708,8 @@ export default function ServicesTab() {
                   {editingService ? "Edit Service" : "Add New Service"}
                 </h2>
                 <p className="text-xs text-slate-700 mt-1">
-                  Manage SEO metadata, hero intro, detailed article content,
-                  FAQs, and CTA.
+                  Manage SEO metadata, hero intro, city variants, features,
+                  comparisons, detailed article content, FAQs, and CTA.
                 </p>
               </div>
               <button
@@ -849,6 +944,171 @@ export default function ServicesTab() {
                       />
                     </div>
 
+                    {/* CITY GROUPING & VISIBILITY */}
+                    <div className="pt-4 border-t border-slate-200 space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-xs font-bold uppercase text-slate-700 tracking-wider">
+                            City Variant &amp; Menu Visibility
+                          </h3>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            Adding a brand-new service? Skip City &amp; Group Key
+                            and leave all checkboxes checked. Only use this when
+                            publishing a second city copy of an existing service.
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 shrink-0">
+                          {formData.group_key?.trim()
+                            ? "City Variant Mode"
+                            : "Standard Service"}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({
+                              ...formData,
+                              city: "",
+                              group_key: "",
+                              show_in_nav: true,
+                              show_in_services_page: true,
+                              show_in_footer: true,
+                            })
+                          }
+                          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                        >
+                          Reset to Standard Service
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({
+                              ...formData,
+                              show_in_nav: false,
+                              show_in_services_page: false,
+                              show_in_footer: true,
+                            })
+                          }
+                          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
+                        >
+                          Apply City-Copy Visibility (Footer Only)
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                          <label
+                            htmlFor="service-city"
+                            className="block text-xs font-bold uppercase text-slate-700 tracking-wider mb-2"
+                          >
+                            City (Leave blank for standard)
+                          </label>
+                          <input
+                            id="service-city"
+                            placeholder="e.g. Delhi (only for city copies)"
+                            value={formData.city || ""}
+                            onChange={(e) =>
+                              setFormData({ ...formData, city: e.target.value })
+                            }
+                            type="text"
+                            className="w-full border border-slate-300 rounded-xl p-3.5 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="service-group-key"
+                            className="block text-xs font-bold uppercase text-slate-700 tracking-wider mb-2"
+                          >
+                            Group Key (Match existing service)
+                          </label>
+                          <input
+                            id="service-group-key"
+                            list="existing-group-keys"
+                            placeholder="e.g. thesis-writing"
+                            value={formData.group_key || ""}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                group_key: e.target.value,
+                              })
+                            }
+                            type="text"
+                            className="w-full border border-slate-300 rounded-xl p-3.5 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                          />
+                          <datalist id="existing-group-keys">
+                            {existingGroupKeys.map((key) => (
+                              <option key={key} value={key} />
+                            ))}
+                          </datalist>
+                          <p className="text-[11px] text-slate-600 mt-1">
+                            Services sharing the same Group Key show City Filter
+                            pills to switch between them.
+                          </p>
+                        </div>
+                      </div>
+
+                      {Boolean(formData.city?.trim()) !==
+                        Boolean(formData.group_key?.trim()) && (
+                        <p
+                          role="alert"
+                          className="text-xs font-medium text-amber-800"
+                        >
+                          Tip: Fill both <strong>City</strong> and{" "}
+                          <strong>Group Key</strong> so the city filter pills
+                          know which services to group together.
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-6 pt-2">
+                        <label className="inline-flex items-center gap-2 text-sm text-slate-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formData.show_in_nav ?? true}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                show_in_nav: e.target.checked,
+                              })
+                            }
+                            className="w-4 h-4 accent-indigo-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                          />
+                          Show in Navbar
+                        </label>
+
+                        <label className="inline-flex items-center gap-2 text-sm text-slate-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formData.show_in_services_page ?? true}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                show_in_services_page: e.target.checked,
+                              })
+                            }
+                            className="w-4 h-4 accent-indigo-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                          />
+                          Show on /services Page
+                        </label>
+
+                        <label className="inline-flex items-center gap-2 text-sm text-slate-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formData.show_in_footer ?? true}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                show_in_footer: e.target.checked,
+                              })
+                            }
+                            className="w-4 h-4 accent-indigo-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                          />
+                          Show in Footer
+                        </label>
+                      </div>
+                    </div>
+
                     {/* MERGED HERO INTRO PARAGRAPHS */}
                     <div className="pt-4 border-t border-slate-200 space-y-4">
                       <div className="flex justify-between items-center">
@@ -916,7 +1176,520 @@ export default function ServicesTab() {
                   </div>
                 )}
 
-                {/* TAB 2: SERVICE DETAILED CONTENT (SINGLE COLUMN BLOG BODY) */}
+                {/* TAB 2: FEATURES & SUB-SERVICES */}
+                {modalTab === "features" && (
+                  <div
+                    id="panel-features"
+                    role="tabpanel"
+                    aria-labelledby="tab-features"
+                    className="space-y-6"
+                  >
+                    <HelperBanner title="Features &amp; Sub-Services Guide">
+                      Structured JSONB blocks stored in{" "}
+                      <code className="font-mono font-semibold">
+                        features_section
+                      </code>{" "}
+                      and{" "}
+                      <code className="font-mono font-semibold">
+                        sub_services
+                      </code>
+                      . Useful if you want to keep structured items in Supabase
+                      alongside or as a fallback to{" "}
+                      <code className="font-mono font-semibold">content</code>.
+                    </HelperBanner>
+
+                    <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200 space-y-4">
+                      <h3 className="font-bold text-sm text-slate-900 uppercase tracking-wider">
+                        Features Section
+                      </h3>
+                      <div>
+                        <label
+                          htmlFor="features-section-title"
+                          className="block text-[11px] font-bold uppercase text-slate-700 mb-1"
+                        >
+                          Section Title
+                        </label>
+                        <input
+                          id="features-section-title"
+                          placeholder="Section Title (e.g. Key Features)"
+                          value={formData.features_section?.title || ""}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              features_section: {
+                                ...formData.features_section!,
+                                title: e.target.value,
+                              },
+                            })
+                          }
+                          className="w-full border border-slate-300 rounded-xl p-3 text-sm text-slate-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                        />
+                      </div>
+
+                      <div className="flex justify-between items-center pt-2">
+                        <span className="text-xs font-bold uppercase text-slate-700">
+                          Feature List Items
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const list = formData.features_section?.list || [];
+                            setFormData({
+                              ...formData,
+                              features_section: {
+                                ...formData.features_section!,
+                                list: [...list, { title: "", desc: "" }],
+                              },
+                            });
+                          }}
+                          className="text-xs text-indigo-700 font-bold hover:underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded px-1"
+                        >
+                          + Add Item
+                        </button>
+                      </div>
+
+                      {formData.features_section?.list?.map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="bg-white p-4 rounded-xl border border-slate-200 space-y-3"
+                        >
+                          <div className="flex justify-between items-center">
+                            <span className="text-xs font-bold text-slate-700">
+                              Feature Item #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Delete feature item ${idx + 1}`}
+                              onClick={() => {
+                                const list = [...formData.features_section!.list];
+                                list.splice(idx, 1);
+                                setFormData({
+                                  ...formData,
+                                  features_section: {
+                                    ...formData.features_section!,
+                                    list,
+                                  },
+                                });
+                              }}
+                              className="text-red-700 hover:underline text-xs font-semibold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded px-1"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                          <input
+                            aria-label={`Feature title ${idx + 1}`}
+                            placeholder="Feature Title"
+                            value={item.title}
+                            onChange={(e) => {
+                              const list = [...formData.features_section!.list];
+                              list[idx] = { ...list[idx], title: e.target.value };
+                              setFormData({
+                                ...formData,
+                                features_section: {
+                                  ...formData.features_section!,
+                                  list,
+                                },
+                              });
+                            }}
+                            className="w-full border border-slate-300 rounded-lg p-2.5 text-xs font-semibold text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                          />
+
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-700 mb-1">
+                              Feature Description (Rich Text)
+                            </label>
+                            <RichTextEditor
+                              content={item.desc}
+                              onChange={(html) => {
+                                const list = [...formData.features_section!.list];
+                                list[idx] = { ...list[idx], desc: html };
+                                setFormData({
+                                  ...formData,
+                                  features_section: {
+                                    ...formData.features_section!,
+                                    list,
+                                  },
+                                });
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Sub-services */}
+                    <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200 space-y-4">
+                      <div className="flex justify-between items-center">
+                        <h3 className="font-bold text-sm text-slate-900 uppercase tracking-wider">
+                          Sub-Services List
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({
+                              ...formData,
+                              sub_services: [
+                                ...(formData.sub_services || []),
+                                { title: "", desc: "" },
+                              ],
+                            })
+                          }
+                          className="text-xs text-indigo-700 font-bold hover:underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded px-1"
+                        >
+                          + Add Sub-service
+                        </button>
+                      </div>
+                      {formData.sub_services?.map((sub, idx) => (
+                        <div
+                          key={idx}
+                          className="bg-white p-4 rounded-xl border border-slate-200 space-y-3"
+                        >
+                          <div className="flex justify-between items-center">
+                            <span className="text-xs font-bold text-slate-700">
+                              Sub-Service #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Delete sub-service ${idx + 1}`}
+                              onClick={() => {
+                                const list = [...formData.sub_services!];
+                                list.splice(idx, 1);
+                                setFormData({ ...formData, sub_services: list });
+                              }}
+                              className="text-red-700 hover:underline text-xs font-semibold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded px-1"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                          <input
+                            aria-label={`Sub-service title ${idx + 1}`}
+                            placeholder="Sub-service Title"
+                            value={sub.title}
+                            onChange={(e) => {
+                              const list = [...formData.sub_services!];
+                              list[idx] = { ...list[idx], title: e.target.value };
+                              setFormData({ ...formData, sub_services: list });
+                            }}
+                            className="w-full border border-slate-300 rounded-lg p-2.5 text-xs font-semibold text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                          />
+
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-700 mb-1">
+                              Sub-service Description (Rich Text)
+                            </label>
+                            <RichTextEditor
+                              content={sub.desc}
+                              onChange={(html) => {
+                                const list = [...formData.sub_services!];
+                                list[idx] = { ...list[idx], desc: html };
+                                setFormData({ ...formData, sub_services: list });
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 3: COMPARISON TABLE (WITH DYNAMIC ADD/REMOVE COLUMNS) */}
+                {modalTab === "comparison" &&
+                  (() => {
+                    const defaultCols = [
+                      "Feature / Metric",
+                      "Generic Providers",
+                      "Clearby Research Advantage",
+                    ];
+                    const columns = formData.comparison_section?.columns?.length
+                      ? formData.comparison_section.columns
+                      : defaultCols;
+
+                    const getRowValues = (row: ComparisonRow) => {
+                      if (row.values && row.values.length === columns.length) {
+                        return row.values;
+                      }
+                      const base = [
+                        row.feature || "",
+                        row.generic || "",
+                        row.clearby || "",
+                      ];
+                      return columns.map((_, i) => base[i] ?? "");
+                    };
+
+                    const syncRow = (vals: string[]): ComparisonRow => ({
+                      feature: vals[0] || "",
+                      generic: vals[1] || "",
+                      clearby: vals[2] || "",
+                      values: vals,
+                    });
+
+                    const handleAddColumn = () => {
+                      const nextCols = [
+                        ...columns,
+                        `Column ${columns.length + 1}`,
+                      ];
+                      const nextData = (
+                        formData.comparison_section?.data || []
+                      ).map((row) => syncRow([...getRowValues(row), ""]));
+                      setFormData({
+                        ...formData,
+                        comparison_section: {
+                          ...formData.comparison_section!,
+                          columns: nextCols,
+                          data: nextData,
+                        },
+                      });
+                    };
+
+                    const handleRemoveColumn = (colIdx: number) => {
+                      if (columns.length <= 2) return;
+                      const nextCols = columns.filter((_, i) => i !== colIdx);
+                      const nextData = (
+                        formData.comparison_section?.data || []
+                      ).map((row) =>
+                        syncRow(
+                          getRowValues(row).filter((_, i) => i !== colIdx)
+                        )
+                      );
+                      setFormData({
+                        ...formData,
+                        comparison_section: {
+                          ...formData.comparison_section!,
+                          columns: nextCols,
+                          data: nextData,
+                        },
+                      });
+                    };
+
+                    return (
+                      <div
+                        id="panel-comparison"
+                        role="tabpanel"
+                        aria-labelledby="tab-comparison"
+                        className="space-y-4 bg-slate-50 p-6 rounded-2xl border border-slate-200"
+                      >
+                        <HelperBanner title="Comparison Table Guide">
+                          Manage structured comparison rows stored in{" "}
+                          <code className="font-mono font-semibold">
+                            comparison_section
+                          </code>
+                          . You can rename headers or click{" "}
+                          <strong>+ Add Column</strong> to add extra columns
+                          whenever you need more than 3.
+                        </HelperBanner>
+
+                        <h3 className="font-bold text-sm text-slate-900 uppercase tracking-wider">
+                          Comparison Table Settings
+                        </h3>
+
+                        <div>
+                          <label
+                            htmlFor="comparison-section-title"
+                            className="block text-[11px] font-bold uppercase text-slate-700 mb-1"
+                          >
+                            Section Title
+                          </label>
+                          <input
+                            id="comparison-section-title"
+                            placeholder="Section Title (e.g. Why Choose Clearby over Others)"
+                            value={formData.comparison_section?.title || ""}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                comparison_section: {
+                                  ...formData.comparison_section!,
+                                  title: e.target.value,
+                                },
+                              })
+                            }
+                            className="w-full border border-slate-300 rounded-xl p-3 text-sm text-slate-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                          />
+                        </div>
+
+                        {/* COLUMN HEADERS */}
+                        <div className="space-y-2 pt-2">
+                          <div className="flex justify-between items-center">
+                            <span className="text-xs font-bold uppercase text-slate-700">
+                              Table Columns ({columns.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleAddColumn}
+                              className="text-xs text-indigo-700 font-bold hover:underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded px-1"
+                            >
+                              + Add Column
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                            {columns.map((col, colIdx) => (
+                              <div
+                                key={colIdx}
+                                className="flex items-center gap-1.5"
+                              >
+                                <input
+                                  aria-label={`Column ${colIdx + 1} header`}
+                                  value={col}
+                                  onChange={(e) => {
+                                    const nextCols = [...columns];
+                                    nextCols[colIdx] = e.target.value;
+                                    setFormData({
+                                      ...formData,
+                                      comparison_section: {
+                                        ...formData.comparison_section!,
+                                        columns: nextCols,
+                                      },
+                                    });
+                                  }}
+                                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                                />
+                                {columns.length > 2 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveColumn(colIdx)}
+                                    aria-label={`Remove column ${col}`}
+                                    className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg text-xs font-bold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                                    title="Remove column"
+                                  >
+                                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* ROWS */}
+                        <div className="flex justify-between items-center pt-3">
+                          <span className="text-xs font-bold uppercase text-slate-700">
+                            Comparison Rows
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const data =
+                                formData.comparison_section?.data || [];
+                              setFormData({
+                                ...formData,
+                                comparison_section: {
+                                  ...formData.comparison_section!,
+                                  columns,
+                                  data: [
+                                    ...data,
+                                    syncRow(columns.map(() => "")),
+                                  ],
+                                },
+                              });
+                            }}
+                            className="text-xs text-indigo-700 font-bold hover:underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded px-1"
+                          >
+                            + Add Row
+                          </button>
+                        </div>
+
+                        {formData.comparison_section?.data?.map((row, idx) => {
+                          const vals = getRowValues(row);
+                          return (
+                            <div
+                              key={idx}
+                              className="bg-white p-4 rounded-xl border border-slate-200 space-y-3"
+                            >
+                              <div className="flex justify-between items-center">
+                                <span className="text-xs font-bold text-slate-700">
+                                  Row #{idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete comparison row ${idx + 1}`}
+                                  onClick={() => {
+                                    const data = [
+                                      ...formData.comparison_section!.data,
+                                    ];
+                                    data.splice(idx, 1);
+                                    setFormData({
+                                      ...formData,
+                                      comparison_section: {
+                                        ...formData.comparison_section!,
+                                        data,
+                                      },
+                                    });
+                                  }}
+                                  className="text-red-700 hover:underline text-xs font-semibold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded px-1"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+
+                              {/* Column 1 (plain input) */}
+                              <input
+                                aria-label={`${columns[0]} row ${idx + 1}`}
+                                placeholder={columns[0]}
+                                value={vals[0] || ""}
+                                onChange={(e) => {
+                                  const nextVals = [...vals];
+                                  nextVals[0] = e.target.value;
+                                  const data = [
+                                    ...formData.comparison_section!.data,
+                                  ];
+                                  data[idx] = syncRow(nextVals);
+                                  setFormData({
+                                    ...formData,
+                                    comparison_section: {
+                                      ...formData.comparison_section!,
+                                      columns,
+                                      data,
+                                    },
+                                  });
+                                }}
+                                className="w-full border border-slate-300 rounded-lg p-2.5 text-xs font-semibold text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                              />
+
+                              {/* Columns 2+ (rich text editors) */}
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                {columns.slice(1).map((colLabel, offset) => {
+                                  const colIdx = offset + 1;
+                                  return (
+                                    <div key={colIdx}>
+                                      <label
+                                        className={`block text-[10px] font-bold uppercase mb-1 ${
+                                          colIdx === 2
+                                            ? "text-indigo-700"
+                                            : "text-slate-700"
+                                        }`}
+                                      >
+                                        {colLabel} (Rich Text)
+                                      </label>
+                                      <RichTextEditor
+                                        content={vals[colIdx] || ""}
+                                        onChange={(html) => {
+                                          const nextVals = [...vals];
+                                          nextVals[colIdx] = html;
+                                          const data = [
+                                            ...formData.comparison_section!.data,
+                                          ];
+                                          data[idx] = syncRow(nextVals);
+                                          setFormData({
+                                            ...formData,
+                                            comparison_section: {
+                                              ...formData.comparison_section!,
+                                              columns,
+                                              data,
+                                            },
+                                          });
+                                        }}
+                                      />
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+
+                {/* TAB 4: SERVICE DETAILED CONTENT (PLACED AFTER COMPARISON TABLE) */}
                 {modalTab === "article" && (
                   <div
                     id="panel-article"
@@ -951,7 +1724,7 @@ export default function ServicesTab() {
                   </div>
                 )}
 
-                {/* TAB 3: FAQS & CTA */}
+                {/* TAB 5: FAQS & CTA */}
                 {modalTab === "faqs" && (
                   <div
                     id="panel-faqs"
@@ -1023,7 +1796,7 @@ export default function ServicesTab() {
                               value={faq.q}
                               onChange={(e) => {
                                 const copy = [...(formData.faqs || [])];
-                                copy[idx].q = e.target.value;
+                                copy[idx] = { ...copy[idx], q: e.target.value };
                                 setFormData({ ...formData, faqs: copy });
                               }}
                               className="w-full border border-slate-300 rounded-xl p-3 text-xs font-bold text-slate-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
@@ -1038,7 +1811,7 @@ export default function ServicesTab() {
                               content={faq.a}
                               onChange={(html) => {
                                 const copy = [...(formData.faqs || [])];
-                                copy[idx].a = html;
+                                copy[idx] = { ...copy[idx], a: html };
                                 setFormData({ ...formData, faqs: copy });
                               }}
                             />

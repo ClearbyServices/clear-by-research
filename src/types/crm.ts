@@ -13,7 +13,7 @@ export type Lead = {
   whatsapp_contacted: boolean;
   email_sent: boolean;
   created_at: string;
-  table_name?: "leads" | "google_ads_leads"; 
+  table_name?: "leads" | "google_ads_leads";
 };
 
 export type CRM = {
@@ -25,6 +25,13 @@ export type CRM = {
   role: string;
 };
 
+export type ComparisonRow = {
+  feature: string;
+  generic: string;
+  clearby: string;
+  values?: string[];
+};
+
 export type Service = {
   id?: string;
   title: string;
@@ -34,7 +41,15 @@ export type Service = {
   h1?: string | null;
   menu_order?: number | null;
   meta_description?: string | null;
-  
+
+  // Content & City Variant / Visibility Columns
+  content?: string | null;
+  city?: string | null;
+  group_key?: string | null;
+  show_in_nav?: boolean;
+  show_in_services_page?: boolean;
+  show_in_footer?: boolean;
+
   // JSONB Columns
   intro_paragraphs?: string[];
   features_section?: {
@@ -46,7 +61,8 @@ export type Service = {
   sub_services?: { title: string; desc: string }[];
   comparison_section?: {
     title: string;
-    data: { feature: string; generic: string; clearby: string }[];
+    columns?: string[];
+    data: ComparisonRow[];
   };
   faqs?: { q: string; a: string }[];
   cta_section?: {
