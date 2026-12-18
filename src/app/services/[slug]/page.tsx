@@ -272,10 +272,10 @@ export default async function ServiceDetailPage({
         </div>
       </section>
 
-      {/* 3. BLOG-STYLE SERVICE DETAILED CONTENT (MATCHING BLOG PAGE) */}
+      {/* 3. BLOG-STYLE SERVICE DETAILED CONTENT (NO WHITE CARD BG) */}
       {articleHtml.trim().length > 0 && (
         <section className="w-full py-20 px-4 sm:px-6 lg:px-8 bg-brand-light border-b border-gray-200">
-          <article className="max-w-4xl mx-auto w-full bg-white p-8 md:p-12 border border-gray-200 rounded-sm shadow-sm overflow-x-auto">
+          <article className="max-w-4xl mx-auto w-full overflow-x-auto">
             <div
               className="prose prose-purple max-w-none text-sm text-gray-700 leading-relaxed [&_p]:mb-4 [&_h2]:text-2xl [&_h2]:font-serif [&_h2]:font-bold [&_h2]:text-brand-purple [&_h2]:mt-8 [&_h2]:mb-4 [&_h3]:text-xl [&_h3]:font-serif [&_h3]:font-bold [&_h3]:text-brand-purple [&_h3]:mt-6 [&_h3]:mb-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-2 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:space-y-2 [&_ol]:mb-4 [&_li]:text-gray-700 [&_a]:text-brand-purple [&_a]:underline [&_table]:w-full [&_table]:border-collapse [&_table]:my-6 [&_table]:text-sm [&_th]:bg-brand-purple [&_th]:text-white [&_th]:font-semibold [&_th]:p-3 [&_th]:text-left [&_th]:border [&_th]:border-brand-purple [&_td]:p-3 [&_td]:border [&_td]:border-gray-200 [&_td]:text-gray-700 [&_tr:nth-child(even)_td]:bg-gray-50"
               dangerouslySetInnerHTML={{
