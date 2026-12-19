@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { createClient } from "@supabase/supabase-js";
 import {
   Pencil,
   Trash2,
@@ -16,11 +15,7 @@ import {
 } from "lucide-react";
 import RichTextEditor from "@/components/leaddesk/RichTextEditor";
 import { Service } from "@/types/crm";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
-);
+import { supabase } from "@/lib/supabaseClient";
 
 type ComparisonRow = {
   feature: string;
