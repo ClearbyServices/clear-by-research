@@ -7,10 +7,11 @@ const supabase = createClient(
 );
 
 export default async function Footer() {
-  // Fetch services ordered by menu_order from Supabase
+  // Fetch only services meant to appear in the footer, ordered by menu_order
   const { data: services } = await supabase
     .from('services')
-    .select('slug, sub_menu, h1, category, menu_order')
+    .select('slug, sub_menu, h1, category, menu_order, show_in_footer')
+    .eq('show_in_footer', true)
     .order('menu_order', { ascending: true });
 
   // Helper filter function based on category/sub-category keywords
