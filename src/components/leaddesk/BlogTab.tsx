@@ -1,7 +1,18 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Pencil, Trash2, X, Plus, FileText, User, Globe } from "lucide-react";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import {
+  Pencil,
+  Trash2,
+  X,
+  Plus,
+  FileText,
+  User,
+  Globe,
+  Search,
+  CheckCircle2,
+  AlertCircle,
+} from "lucide-react";
 import RichTextEditor from "@/components/leaddesk/RichTextEditor";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -27,14 +38,39 @@ interface Blog {
   meta_description?: string;
 }
 
+interface ToastItem {
+  id: number;
+  type: "success" | "error";
+  message: string;
+}
+
+interface ConfirmState {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  onConfirm: () => Promise<void> | void;
+}
+
 export default function BlogsTab() {
   const [blogs, setBlogs] = useState<Blog[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingBlog, setEditingBlog] = useState<Blog | null>(null);
-  const [modalTab, setModalTab] = useState<"general" | "author" | "seo">("general");
+  const [modalTab, setModalTab] = useState<"general" | "author" | "seo">(
+    "general"
+  );
   const [uploadingField, setUploadingField] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Search & Filter
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "published" | "draft">(
+    "all"
+  );
+
+  // Notifications & Confirm Dialog
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 
   const [formData, setFormData] = useState<Blog>({
     title: "",
@@ -58,6 +94,17 @@ export default function BlogsTab() {
 
   const [tagInput, setTagInput] = useState("");
 
+  const showToast = useCallback(
+    (message: string, type: "success" | "error" = "success") => {
+      const id = Date.now() + Math.random();
+      setToasts((prev) => [...prev, { id, type, message }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3500);
+    },
+    []
+  );
+
   useEffect(() => {
     let isMounted = true;
 
@@ -72,6 +119,7 @@ export default function BlogsTab() {
 
       if (error) {
         console.error("Error fetching blogs:", error.message);
+        showToast(`Failed to load blogs: ${error.message}`, "error");
       } else if (data) {
         setBlogs(data);
       }
@@ -83,18 +131,38 @@ export default function BlogsTab() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [showToast]);
 
-  // Close modal with Escape key
+  // Close top modal with Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && showModal) {
+      if (e.key !== "Escape") return;
+      if (confirmState) {
+        setConfirmState(null);
+      } else if (showModal) {
         setShowModal(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showModal]);
+  }, [confirmState, showModal]);
+
+  const filteredBlogs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return blogs.filter((blog) => {
+      const matchesSearch =
+        q === "" ||
+        (blog.title ?? "").toLowerCase().includes(q) ||
+        (blog.slug ?? "").toLowerCase().includes(q) ||
+        (blog.category ?? "").toLowerCase().includes(q) ||
+        (blog.author_name ?? "").toLowerCase().includes(q);
+      const matchesStatus =
+        statusFilter === "all" ||
+        (statusFilter === "published" && blog.is_published) ||
+        (statusFilter === "draft" && !blog.is_published);
+      return matchesSearch && matchesStatus;
+    });
+  }, [blogs, searchQuery, statusFilter]);
 
   // Auto-generate slug from title if creating a new post
   const handleTitleChange = (val: string) => {
@@ -140,12 +208,13 @@ export default function BlogsTab() {
       const result = await res.json();
       if (result.success) {
         setFormData((prev) => ({ ...prev, [fieldName]: result.url }));
+        showToast("Image uploaded successfully!", "success");
       } else {
-        alert("Image upload failed: " + result.error);
+        showToast(`Image upload failed: ${result.error}`, "error");
       }
     } catch (err) {
       console.error("Upload error:", err);
-      alert("Image upload failed due to network error.");
+      showToast("Image upload failed due to network error.", "error");
     } finally {
       setUploadingField(null);
     }
@@ -227,9 +296,10 @@ export default function BlogsTab() {
             )
           );
           setShowModal(false);
+          showToast("Blog post updated successfully!", "success");
         } else {
           console.error("Supabase Update Error:", error);
-          alert(`Error updating blog: ${error.message}`);
+          showToast(`Error updating blog: ${error.message}`, "error");
         }
       } else {
         const { data, error } = await supabase
@@ -239,9 +309,13 @@ export default function BlogsTab() {
         if (!error && data) {
           setBlogs([data[0] as Blog, ...blogs]);
           setShowModal(false);
+          showToast("Blog post created successfully!", "success");
         } else {
           console.error("Supabase Insert Error:", error);
-          alert(`Error creating blog: ${error?.message || "Unknown error"}`);
+          showToast(
+            `Error creating blog: ${error?.message || "Unknown error"}`,
+            "error"
+          );
         }
       }
     } finally {
@@ -249,17 +323,23 @@ export default function BlogsTab() {
     }
   };
 
-  const handleDelete = async (id?: string, title?: string) => {
+  const handleDelete = (id?: string, title?: string) => {
     if (!id) return;
-    if (window.confirm(`Delete blog post "${title}"?`)) {
-      const { error } = await supabase.from("blogs").delete().eq("id", id);
-      if (!error) {
-        setBlogs(blogs.filter((b) => b.id !== id));
-      } else {
-        console.error("Supabase Delete Error:", error);
-        alert(`Error deleting blog: ${error.message}`);
-      }
-    }
+    setConfirmState({
+      title: "Delete Blog Post",
+      message: `Are you sure you want to delete "${title}"? This cannot be undone.`,
+      confirmLabel: "Delete",
+      onConfirm: async () => {
+        const { error } = await supabase.from("blogs").delete().eq("id", id);
+        if (!error) {
+          setBlogs((prev) => prev.filter((b) => b.id !== id));
+          showToast("Blog post deleted.", "success");
+        } else {
+          console.error("Supabase Delete Error:", error);
+          showToast(`Error deleting blog: ${error.message}`, "error");
+        }
+      },
+    });
   };
 
   const tabs: {
@@ -267,7 +347,11 @@ export default function BlogsTab() {
     label: string;
     icon: React.ReactNode;
   }[] = [
-    { id: "general", label: "General & Content", icon: <FileText className="w-4 h-4" /> },
+    {
+      id: "general",
+      label: "General & Content",
+      icon: <FileText className="w-4 h-4" />,
+    },
     { id: "author", label: "Author Details", icon: <User className="w-4 h-4" /> },
     { id: "seo", label: "SEO & Meta", icon: <Globe className="w-4 h-4" /> },
   ];
@@ -280,7 +364,8 @@ export default function BlogsTab() {
             Manage Blog Posts
           </h2>
           <p className="text-sm text-slate-600 mt-1">
-            Create, edit, and optimize your publication articles and research guides.
+            Create, edit, and optimize your publication articles and research
+            guides.
           </p>
         </div>
         <button
@@ -292,6 +377,48 @@ export default function BlogsTab() {
         </button>
       </div>
 
+      {/* SEARCH & STATUS FILTER BAR */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search blogs by title, slug, category, author..."
+            aria-label="Search blog posts"
+            className="w-full bg-slate-50 border border-slate-200 pl-9 pr-8 py-2 rounded-xl text-sm outline-none focus:border-indigo-600 focus:bg-white transition"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear blog search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          <select
+            value={statusFilter}
+            onChange={(e) =>
+              setStatusFilter(e.target.value as "all" | "published" | "draft")
+            }
+            aria-label="Filter blogs by status"
+            className="bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-sm outline-none focus:border-indigo-600 cursor-pointer"
+          >
+            <option value="all">All Statuses</option>
+            <option value="published">Published</option>
+            <option value="draft">Draft</option>
+          </select>
+          <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+            {filteredBlogs.length} of {blogs.length}
+          </span>
+        </div>
+      </div>
+
       {loading ? (
         <div
           role="status"
@@ -300,24 +427,63 @@ export default function BlogsTab() {
         >
           Loading blogs...
         </div>
+      ) : filteredBlogs.length === 0 ? (
+        <div className="p-12 text-center bg-white rounded-2xl border border-slate-200">
+          <Search className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+          <p className="text-sm font-bold text-slate-800">No blog posts found</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {searchQuery || statusFilter !== "all"
+              ? "Try adjusting your search or filter."
+              : "Click \"Add Blog Post\" above to publish your first article."}
+          </p>
+          {(searchQuery || statusFilter !== "all") && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setStatusFilter("all");
+              }}
+              className="mt-4 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl cursor-pointer"
+            >
+              Reset Filters
+            </button>
+          )}
+        </div>
       ) : (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/70 text-slate-500 text-xs font-bold uppercase tracking-wider border-b border-slate-200">
-                <th scope="col" className="p-5">Post Details</th>
-                <th scope="col" className="p-5">Category</th>
-                <th scope="col" className="p-5">Author</th>
-                <th scope="col" className="p-5">Status</th>
-                <th scope="col" className="p-5 text-right">Actions</th>
+                <th scope="col" className="p-5">
+                  Post Details
+                </th>
+                <th scope="col" className="p-5">
+                  Category
+                </th>
+                <th scope="col" className="p-5">
+                  Author
+                </th>
+                <th scope="col" className="p-5">
+                  Status
+                </th>
+                <th scope="col" className="p-5 text-right">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {blogs.map((blog) => (
-                <tr key={blog.id} className="hover:bg-slate-50/80 transition-colors">
+              {filteredBlogs.map((blog) => (
+                <tr
+                  key={blog.id}
+                  className="hover:bg-slate-50/80 transition-colors"
+                >
                   <td className="p-5">
-                    <p className="font-bold text-slate-900 text-sm">{blog.title}</p>
-                    <p className="text-xs text-slate-500 mt-0.5">/blog/{blog.slug}</p>
+                    <p className="font-bold text-slate-900 text-sm">
+                      {blog.title}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      /blog/{blog.slug}
+                    </p>
                   </td>
                   <td className="p-5">
                     <span className="bg-indigo-50 text-indigo-700 font-semibold px-3 py-1 rounded-full text-xs">
@@ -376,11 +542,15 @@ export default function BlogsTab() {
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-5xl flex flex-col max-h-[92vh] overflow-hidden border border-slate-100">
             <div className="p-6 sm:p-8 border-b border-slate-100 flex justify-between items-center bg-slate-50/50 shrink-0">
               <div>
-                <h2 id="blog-modal-title" className="text-2xl font-bold text-slate-900">
+                <h2
+                  id="blog-modal-title"
+                  className="text-2xl font-bold text-slate-900"
+                >
                   {editingBlog ? "Edit Blog Post" : "Create New Blog Post"}
                 </h2>
                 <p className="text-xs text-slate-600 mt-1">
-                  Manage content, metadata, author details, and publication flags.
+                  Manage content, metadata, author details, and publication
+                  flags.
                 </p>
               </div>
               <button
@@ -418,7 +588,10 @@ export default function BlogsTab() {
               ))}
             </div>
 
-            <form onSubmit={handleSave} className="flex flex-col flex-1 overflow-hidden">
+            <form
+              onSubmit={handleSave}
+              className="flex flex-col flex-1 overflow-hidden"
+            >
               <div className="p-6 sm:p-8 overflow-y-auto space-y-6 flex-1 bg-white">
                 {/* TAB 1: GENERAL & CONTENT */}
                 {modalTab === "general" && (
@@ -451,7 +624,9 @@ export default function BlogsTab() {
                           id="blog-slug"
                           required
                           value={formData.slug}
-                          onChange={(e) => setFormData({ ...formData, slug: e.target.value })}
+                          onChange={(e) =>
+                            setFormData({ ...formData, slug: e.target.value })
+                          }
                           type="text"
                           className="w-full border border-slate-200 rounded-xl p-3.5 text-sm outline-none focus:border-indigo-600"
                         />
@@ -470,7 +645,10 @@ export default function BlogsTab() {
                           id="blog-category"
                           value={formData.category || ""}
                           onChange={(e) =>
-                            setFormData({ ...formData, category: e.target.value })
+                            setFormData({
+                              ...formData,
+                              category: e.target.value,
+                            })
                           }
                           type="text"
                           className="w-full border border-slate-200 rounded-xl p-3.5 text-sm outline-none focus:border-indigo-600"
@@ -489,7 +667,8 @@ export default function BlogsTab() {
                           onChange={(e) =>
                             setFormData({
                               ...formData,
-                              read_time_minutes: parseInt(e.target.value, 10) || 5,
+                              read_time_minutes:
+                                parseInt(e.target.value, 10) || 5,
                             })
                           }
                           type="number"
@@ -507,7 +686,10 @@ export default function BlogsTab() {
                           id="blog-pub-date"
                           value={formData.published_at}
                           onChange={(e) =>
-                            setFormData({ ...formData, published_at: e.target.value })
+                            setFormData({
+                              ...formData,
+                              published_at: e.target.value,
+                            })
                           }
                           type="datetime-local"
                           className="w-full border border-slate-200 rounded-xl p-3.5 text-sm outline-none focus:border-indigo-600"
@@ -533,7 +715,9 @@ export default function BlogsTab() {
                               type="file"
                               aria-label="Upload featured image file"
                               accept="image/*"
-                              onChange={(e) => handleImageUpload(e, "featured_image")}
+                              onChange={(e) =>
+                                handleImageUpload(e, "featured_image")
+                              }
                               className="w-full text-xs text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
                             />
                             {uploadingField === "featured_image" && (
@@ -546,7 +730,10 @@ export default function BlogsTab() {
                         <input
                           value={formData.featured_image || ""}
                           onChange={(e) =>
-                            setFormData({ ...formData, featured_image: e.target.value })
+                            setFormData({
+                              ...formData,
+                              featured_image: e.target.value,
+                            })
                           }
                           type="text"
                           placeholder="Or paste image URL (/uploads/...)"
@@ -579,7 +766,9 @@ export default function BlogsTab() {
                       </label>
                       <RichTextEditor
                         content={formData.content}
-                        onChange={(html) => setFormData({ ...formData, content: html })}
+                        onChange={(html) =>
+                          setFormData({ ...formData, content: html })
+                        }
                       />
                     </div>
 
@@ -643,7 +832,10 @@ export default function BlogsTab() {
                         id="is_published"
                         checked={formData.is_published}
                         onChange={(e) =>
-                          setFormData({ ...formData, is_published: e.target.checked })
+                          setFormData({
+                            ...formData,
+                            is_published: e.target.checked,
+                          })
                         }
                         className="w-5 h-5 accent-indigo-600 rounded cursor-pointer"
                       />
@@ -672,7 +864,10 @@ export default function BlogsTab() {
                           id="author-name"
                           value={formData.author_name || ""}
                           onChange={(e) =>
-                            setFormData({ ...formData, author_name: e.target.value })
+                            setFormData({
+                              ...formData,
+                              author_name: e.target.value,
+                            })
                           }
                           type="text"
                           className="w-full border border-slate-200 rounded-xl p-3.5 text-sm outline-none focus:border-indigo-600"
@@ -689,7 +884,10 @@ export default function BlogsTab() {
                           id="author-title"
                           value={formData.author_title || ""}
                           onChange={(e) =>
-                            setFormData({ ...formData, author_title: e.target.value })
+                            setFormData({
+                              ...formData,
+                              author_title: e.target.value,
+                            })
                           }
                           type="text"
                           className="w-full border border-slate-200 rounded-xl p-3.5 text-sm outline-none focus:border-indigo-600"
@@ -715,7 +913,9 @@ export default function BlogsTab() {
                               type="file"
                               aria-label="Upload author photo file"
                               accept="image/*"
-                              onChange={(e) => handleImageUpload(e, "author_photo")}
+                              onChange={(e) =>
+                                handleImageUpload(e, "author_photo")
+                              }
                               className="w-full text-xs text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
                             />
                             {uploadingField === "author_photo" && (
@@ -728,7 +928,10 @@ export default function BlogsTab() {
                         <input
                           value={formData.author_photo || ""}
                           onChange={(e) =>
-                            setFormData({ ...formData, author_photo: e.target.value })
+                            setFormData({
+                              ...formData,
+                              author_photo: e.target.value,
+                            })
                           }
                           type="text"
                           placeholder="Or paste image URL (/uploads/...)"
@@ -749,7 +952,10 @@ export default function BlogsTab() {
                         rows={4}
                         value={formData.author_bio || ""}
                         onChange={(e) =>
-                          setFormData({ ...formData, author_bio: e.target.value })
+                          setFormData({
+                            ...formData,
+                            author_bio: e.target.value,
+                          })
                         }
                         className="w-full border border-slate-200 rounded-xl p-3.5 text-sm outline-none focus:border-indigo-600"
                       />
@@ -782,7 +988,10 @@ export default function BlogsTab() {
                         id="meta-title"
                         value={formData.meta_title || ""}
                         onChange={(e) =>
-                          setFormData({ ...formData, meta_title: e.target.value })
+                          setFormData({
+                            ...formData,
+                            meta_title: e.target.value,
+                          })
                         }
                         type="text"
                         className="w-full border border-slate-200 rounded-xl p-3.5 text-sm outline-none focus:border-indigo-600"
@@ -811,7 +1020,10 @@ export default function BlogsTab() {
                         rows={4}
                         value={formData.meta_description || ""}
                         onChange={(e) =>
-                          setFormData({ ...formData, meta_description: e.target.value })
+                          setFormData({
+                            ...formData,
+                            meta_description: e.target.value,
+                          })
                         }
                         className="w-full border border-slate-200 rounded-xl p-3.5 text-sm outline-none focus:border-indigo-600"
                       />
@@ -844,6 +1056,78 @@ export default function BlogsTab() {
           </div>
         </div>
       )}
+
+      {/* CUSTOM CONFIRMATION POPUP */}
+      {confirmState && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 border border-slate-100">
+            <h3 className="text-lg font-bold text-slate-900">
+              {confirmState.title}
+            </h3>
+            <p className="text-sm text-slate-600 mt-2">
+              {confirmState.message}
+            </p>
+            <div className="flex justify-end gap-3 mt-6">
+              <button
+                type="button"
+                onClick={() => setConfirmState(null)}
+                className="px-4 py-2 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const fn = confirmState.onConfirm;
+                  setConfirmState(null);
+                  await fn();
+                }}
+                className="px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+              >
+                {confirmState.confirmLabel || "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TOAST NOTIFICATIONS */}
+      <div
+        aria-live="polite"
+        className="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+      >
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium bg-white ${
+              toast.type === "success"
+                ? "border-emerald-200 text-emerald-800"
+                : "border-red-200 text-red-800"
+            }`}
+          >
+            {toast.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            )}
+            <span className="flex-1">{toast.message}</span>
+            <button
+              type="button"
+              onClick={() =>
+                setToasts((prev) => prev.filter((t) => t.id !== toast.id))
+              }
+              className="text-gray-400 hover:text-gray-700 cursor-pointer"
+              aria-label="Dismiss notification"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
