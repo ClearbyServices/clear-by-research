@@ -1,48 +1,93 @@
-import { MetadataRoute } from 'next';
+import type { MetadataRoute } from "next";
 import { createClient } from "@supabase/supabase-js";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
-);
+export const revalidate = 3600;
+
+const BASE_URL = "https://www.clearbyresearch.com";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = 'https://www.clearbyresearch.com';
+  const now = new Date();
 
-  // 1. Define your static routes
-  const staticRoutes = [
-    '',
-    '/about',
-    '/services',
-    '/phd-thesis-guidance-and-research-support',
-    '/blog',
-    '/contact',
-    '/privacy',
-    '/terms',
+  // 1. Static routes
+  const staticRoutes: MetadataRoute.Sitemap = [
+    "",
+    "/about",
+    "/services",
+    "/phd-thesis-guidance-and-research-support",
+    "/blog",
+    "/contact",
+    "/privacy",
+    "/terms",
   ].map((route) => ({
-    url: `${baseUrl}${route}`,
-    lastModified: new Date(),
-    changeFrequency: 'weekly' as const,
-    priority: route === '' ? 1 : 0.8,
+    url: `${BASE_URL}${route}`,
+    lastModified: now,
+    changeFrequency: "weekly",
+    priority: route === "" ? 1 : 0.8,
   }));
 
- // 2. Fetch all dynamic service slugs from Supabase
-  const { data: services } = await supabase
-    .from('services')
-    .select('slug, updated_at');
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  const dynamicRoutes = (services || []).map((service) => {
-    // Safely encode any '&' symbols in the slug so the XML doesn't crash
-    const safeSlug = service.slug.replace(/&/g, '&amp;');
+  if (!supabaseUrl || !supabaseKey) {
+    return staticRoutes;
+  }
 
-    return {
-      url: `${baseUrl}/services/${safeSlug}`,
-      lastModified: service.updated_at ? new Date(service.updated_at) : new Date(),
-      changeFrequency: 'weekly' as const,
-      priority: 0.8,
-    };
+  const supabase = createClient(supabaseUrl, supabaseKey, {
+    auth: { persistSession: false },
   });
 
-  // 3. Combine and return
-  return [...staticRoutes, ...dynamicRoutes];
+  // 2. Dynamic services + published blogs
+  const [servicesRes, blogsRes] = await Promise.all([
+    supabase
+      .from("services")
+      .select("slug, city, updated_at")
+      .order("menu_order", { ascending: true }),
+    supabase
+      .from("blogs")
+      .select("slug, updated_at, published_at")
+      .eq("is_published", true),
+  ]);
+
+  const serviceRoutes: MetadataRoute.Sitemap = (servicesRes.data || [])
+    .filter((service) => Boolean(service.slug))
+    .map((service) => {
+      const cleanSlug = String(service.slug)
+        .trim()
+        .replace(/^\/+|\/+$/g, "")
+        .replace(/&/g, "and");
+
+      return {
+        url: `${BASE_URL}/services/${cleanSlug}`,
+        lastModified: service.updated_at ? new Date(service.updated_at) : now,
+        changeFrequency: "weekly",
+        priority: service.city ? 0.64 : 0.8,
+      };
+    });
+
+  const blogRoutes: MetadataRoute.Sitemap = (blogsRes.data || [])
+    .filter((post) => Boolean(post.slug))
+    .map((post) => {
+      const cleanSlug = String(post.slug)
+        .trim()
+        .replace(/^\/+|\/+$/g, "");
+
+      return {
+        url: `${BASE_URL}/blog/${cleanSlug}`,
+        lastModified: post.updated_at
+          ? new Date(post.updated_at)
+          : post.published_at
+            ? new Date(post.published_at)
+            : now,
+        changeFrequency: "weekly",
+        priority: 0.512,
+      };
+    });
+
+  // 3. Deduplicate by URL and return
+  const byUrl = new Map<string, MetadataRoute.Sitemap[number]>();
+  for (const entry of [...staticRoutes, ...serviceRoutes, ...blogRoutes]) {
+    byUrl.set(entry.url, entry);
+  }
+
+  return Array.from(byUrl.values());
 }
