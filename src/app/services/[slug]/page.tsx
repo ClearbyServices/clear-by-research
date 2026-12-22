@@ -7,6 +7,8 @@ import ContactForm from "@/components/ContactForm";
 import FaqAccordion from "@/components/FaqAccordion";
 import type { Metadata } from "next";
 import BlogCarousel from "@/components/BlogCarousel";
+import GoogleReviewsSection from "@/components/GoogleReviewsSection";
+import type { GoogleReviewItem } from "@/types/crm";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -40,6 +42,10 @@ interface ServiceData {
   content?: string;
   city?: string | null;
   group_key?: string | null;
+  google_rating?: number | null;
+  google_review_count?: number | null;
+  google_reviews_url?: string | null;
+  google_reviews?: GoogleReviewItem[] | null;
   featuresSection: {
     title: string;
     intro?: string;
@@ -118,6 +124,12 @@ const getService = cache(async (slug: string): Promise<ServiceData | null> => {
     content: resolvedData.content || "",
     city: resolvedData.city || null,
     group_key: resolvedData.group_key || null,
+    google_rating: resolvedData.google_rating ?? null,
+    google_review_count: resolvedData.google_review_count ?? null,
+    google_reviews_url: resolvedData.google_reviews_url ?? null,
+    google_reviews: Array.isArray(resolvedData.google_reviews)
+      ? resolvedData.google_reviews
+      : null,
     featuresSection: resolvedData.features_section || { title: "", list: [] },
     subServices: resolvedData.sub_services || [],
     comparisonSection: resolvedData.comparison_section,
@@ -474,10 +486,18 @@ export default async function ServiceDetailPage({
         </div>
       </section>
 
-      {/* 9. BLOG CAROUSEL */}
+      {/* 9. GOOGLE REVIEWS (before Latest Insights) */}
+      <GoogleReviewsSection
+        rating={service.google_rating}
+        reviewCount={service.google_review_count}
+        reviewsUrl={service.google_reviews_url}
+        reviews={service.google_reviews}
+      />
+
+      {/* 10. BLOG CAROUSEL (Latest Insights) */}
       <BlogCarousel />
 
-      {/* 10. CITY FILTER PILLS (only shows when 2+ city variants share group_key) */}
+      {/* 11. CITY FILTER PILLS (only shows when 2+ city variants share group_key) */}
       {cityVariants.length > 1 && (
         <section className="w-full py-8 px-4 sm:px-6 lg:px-8 bg-[#24133A] border-t border-brand-gold/20">
           <nav

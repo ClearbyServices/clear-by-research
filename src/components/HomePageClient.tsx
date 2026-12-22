@@ -8,6 +8,7 @@ import ContactForm from "@/components/ContactForm";
 import { LampContainer } from "@/components/ui/lamp";
 import { supabase } from "@/lib/supabaseClient";
 import BlogCarousel from "@/components/BlogCarousel";
+import GoogleReviewsSection from "@/components/GoogleReviewsSection";
 
 interface HeroContent {
   badge: string;
@@ -237,11 +238,11 @@ export default function HomePageClient() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-y-3 gap-x-6 text-xs md:text-sm text-brand-gold mb-10 font-medium">
               <div className="flex items-center gap-2">✓ END-TO-END PhD GUIDANCE</div>
-              <div className="flex items-center gap-2">✓ EXPERT REVIEW & REFINEMENT</div>
+              <div className="flex items-center gap-2">✓ EXPERT REVIEW &amp; REFINEMENT</div>
               <div className="flex items-center gap-2">✓ ONE-TO-ONE EXPERT CONSULTATION</div>
               <div className="flex items-center gap-2">✓ THESIS DEFENCE PREPARATION</div>
-              <div className="flex items-center gap-2">✓ PUBLICATION & JOURNAL GUIDANCE</div>
-              <div className="flex items-center gap-2">✓ CONFIDENTIAL & PROFESSIONAL SERVICE</div>
+              <div className="flex items-center gap-2">✓ PUBLICATION &amp; JOURNAL GUIDANCE</div>
+              <div className="flex items-center gap-2">✓ CONFIDENTIAL &amp; PROFESSIONAL SERVICE</div>
             </div>
 
             <div className="flex flex-wrap gap-4 items-center">
@@ -590,7 +591,10 @@ export default function HomePageClient() {
         </div>
       </section>
 
-      {/* BLOG CAROUSEL */}
+      {/* GOOGLE REVIEWS (before Latest Insights) */}
+      <GoogleReviewsSection compact />
+
+      {/* BLOG CAROUSEL (Latest Insights) */}
       <BlogCarousel />
 
       {/* 11. FINAL BOTTOM CTA BANNER WITH LAMP EFFECT */}

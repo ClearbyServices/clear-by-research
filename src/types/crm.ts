@@ -32,6 +32,12 @@ export type ComparisonRow = {
   values?: string[];
 };
 
+export type GoogleReviewItem = {
+  author: string;
+  quote: string;
+  rating: number;
+};
+
 export type Service = {
   id?: string;
   title: string;
@@ -49,6 +55,12 @@ export type Service = {
   show_in_nav?: boolean;
   show_in_services_page?: boolean;
   show_in_footer?: boolean;
+
+  // Google Reviews Columns
+  google_rating?: number | null;
+  google_review_count?: number | null;
+  google_reviews_url?: string | null;
+  google_reviews?: GoogleReviewItem[];
 
   // JSONB Columns
   intro_paragraphs?: string[];

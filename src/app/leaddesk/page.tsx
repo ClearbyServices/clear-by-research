@@ -32,6 +32,7 @@ import {
   AlertCircle,
   Info,
   Menu,
+  Star,
 } from "lucide-react";
 
 // Types & Config
@@ -46,6 +47,7 @@ import ServicesTab from "@/components/leaddesk/ServicesTab";
 import BlogTab from "@/components/leaddesk/BlogTab";
 import AboutTab from "@/components/leaddesk/AboutTab";
 import HomeTab from "@/components/leaddesk/HomeTab";
+import ReviewsTab from "@/components/leaddesk/reviews";
 import LeadDetailDrawer from "@/components/leaddesk/LeadDetailDrawer";
 
 import { supabase } from "@/lib/supabaseClient";
@@ -880,6 +882,11 @@ export default function LeadDesk() {
                   label: "Manage About Faculty",
                   icon: <Award className="w-5 h-5" />,
                 },
+                {
+                  id: "reviews",
+                  label: "Google Reviews",
+                  icon: <Star className="w-5 h-5" />,
+                },
               ].map((item) => (
                 <button
                   key={item.id}
@@ -967,6 +974,7 @@ export default function LeadDesk() {
                 {activeTab === "services" && "Manage Services"}
                 {activeTab === "blog" && "Manage Blog"}
                 {activeTab === "about" && "Manage About Faculty"}
+                {activeTab === "reviews" && "Google Reviews"}
                 {activeTab === "chat" && "Live Chat & Visitor Inbox"}
               </div>
             )}
@@ -1005,7 +1013,7 @@ export default function LeadDesk() {
               </select>
             )}
             {isAdmin &&
-              !["services", "blog", "about", "home_page", "chat"].includes(
+              !["services", "blog", "about", "reviews", "home_page", "chat"].includes(
                 activeTab
               ) && (
                 <button
@@ -1121,6 +1129,7 @@ export default function LeadDesk() {
               {activeTab === "services" && isAdmin && <ServicesTab />}
               {activeTab === "blog" && isAdmin && <BlogTab />}
               {activeTab === "about" && isAdmin && <AboutTab />}
+              {activeTab === "reviews" && isAdmin && <ReviewsTab />}
             </>
           )}
         </div>

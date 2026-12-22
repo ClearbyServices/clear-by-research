@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@supabase/supabase-js";
-import { ExternalLink, CheckCircle2, ShieldCheck, Award } from "lucide-react";
+import GoogleReviewsSection from "@/components/GoogleReviewsSection";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || "",
@@ -90,23 +90,23 @@ export default async function AboutPage() {
           </div>
           <div className="w-full h-full bg-gray-300 rounded-sm shadow-md overflow-hidden flex items-center justify-center relative">
             <div className="w-full h-full rounded-sm shadow-md overflow-hidden flex items-center justify-center bg-white p-2 border border-gray-200">
-            <img 
-              src="/Vision.png" 
-              alt="Clearby Research Vision" 
-              className="w-full h-auto object-contain"
-            />
-          </div>
+              <img 
+                src="/Vision.png" 
+                alt="Clearby Research Vision" 
+                className="w-full h-auto object-contain"
+              />
+            </div>
           </div>
         </div>
       </section>
 
       {/* 3. OUR APPROACH TO ACADEMIC CONSULTANCY */}
       <section className="w-full py-20 px-4 sm:px-6 lg:px-8 bg-brand-light">
-       <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
           <div className="bg-white p-4 border border-gray-200 shadow-sm rounded-sm">
             <div className="bg-white p-4 border border-gray-200 shadow-sm rounded-sm">
               <img 
-                src="About.png" 
+                src="/About.png" 
                 alt="Clearby Research About" 
               />
             </div>
@@ -140,7 +140,7 @@ export default async function AboutPage() {
           </div>
           <div className="bg-white p-4 border border-gray-200 shadow-sm rounded-sm">
             <img 
-              src="Promises.png" 
+              src="/Promises.png" 
               alt="Clearby Research Promises" 
             />
           </div>
@@ -219,7 +219,10 @@ export default async function AboutPage() {
         </div>
       </section>
 
-      {/* 8. FINAL BOTTOM CTA BANNER */}
+      {/* 8. GOOGLE REVIEWS */}
+      <GoogleReviewsSection compact />
+
+      {/* 9. FINAL BOTTOM CTA BANNER */}
       <section className="w-full py-20 bg-white border-t border-gray-200 text-center px-4 sm:px-6 lg:px-8">
         <div className="max-w-3xl mx-auto">
           <h2 className="text-3xl md:text-4xl font-serif font-bold text-brand-purple mb-4">

@@ -86,7 +86,7 @@ export async function POST(request: Request) {
     }
 
     const email = (body.email || "").trim().toLowerCase();
-    const password = body.password || "";
+    const password = (body.password || "").trim();
     if (!email || !password) {
       return NextResponse.json(
         { error: "Email and password are required." },
@@ -100,6 +100,18 @@ export async function POST(request: Request) {
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
       "";
 
+    if (!supabaseUrl || !serviceKey) {
+      console.error("LeadDesk auth missing env vars:", {
+        hasUrl: Boolean(supabaseUrl),
+        hasServiceRole: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+        hasAnonKey: Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+      });
+      return NextResponse.json(
+        { error: "Server missing Supabase environment variables." },
+        { status: 500 }
+      );
+    }
+
     const supabase = createClient(supabaseUrl, serviceKey, {
       auth: { persistSession: false },
     });
@@ -111,14 +123,15 @@ export async function POST(request: Request) {
       .limit(1);
 
     if (error) {
+      console.error("LeadDesk auth Supabase error:", error.message);
       return NextResponse.json(
-        { error: "Authentication service unavailable." },
+        { error: `Supabase error: ${error.message}` },
         { status: 500 }
       );
     }
 
     const member = crms?.[0];
-    if (!member || member.password !== password) {
+    if (!member || (member.password || "").trim() !== password) {
       return NextResponse.json(
         { error: "Invalid email or password. Please try again." },
         { status: 401 }
@@ -146,12 +159,13 @@ export async function POST(request: Request) {
     res.cookies.set(COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: request.url.startsWith("https://"),
       path: "/",
       maxAge: 60 * 60 * 12,
     });
     return res;
-  } catch {
+  } catch (err) {
+    console.error("LeadDesk auth unexpected error:", err);
     return NextResponse.json(
       { error: "Invalid request payload." },
       { status: 400 }
