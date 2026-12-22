@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pencil,
   Trash2,
@@ -12,6 +12,7 @@ import {
   Link as LinkIcon,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -61,6 +62,7 @@ interface ConfirmState {
   title: string;
   message: string;
   confirmLabel?: string;
+  danger?: boolean;
   onConfirm: () => Promise<void> | void;
 }
 
@@ -81,7 +83,8 @@ export default function AboutTab() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 
-  // Inline Link Input for Section Editor
+  // Rich Text Editor Ref & Inline Link Input
+  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
 
@@ -124,7 +127,7 @@ export default function AboutTab() {
     (message: string, type: "success" | "error" = "success") => {
       const id = Date.now() + Math.random();
       setToasts((prev) => [...prev, { id, type, message }]);
-      setTimeout(() => {
+      window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, 3500);
     },
@@ -161,9 +164,14 @@ export default function AboutTab() {
       if (secRes.error)
         showToast(`Failed to load sections: ${secRes.error.message}`, "error");
       if (ethRes.error)
-        console.error("Error fetching about_ethics:", ethRes.error.message);
+        showToast(`Failed to load ethics: ${ethRes.error.message}`, "error");
       if (valRes.error)
-        console.error("Error fetching about_core_values:", valRes.error.message);
+        showToast(
+          `Failed to load core values: ${valRes.error.message}`,
+          "error"
+        );
+      if (facRes.error)
+        showToast(`Failed to load faculty: ${facRes.error.message}`, "error");
     } catch (err) {
       console.error("Error loading about data:", err);
       showToast("Error loading About page content.", "error");
@@ -201,149 +209,309 @@ export default function AboutTab() {
     showFacultyModal,
   ]);
 
-  // --- Rich Text Helpers ---
-  const insertFormatting = (tagOpen: string, tagClose: string) => {
+  // --- Rich Text Helpers (Cursor-Aware) ---
+  const insertAtSelection = (
+    wrapFn: (selected: string) => string
+  ) => {
     if (!editingSection) return;
-    const val = editingSection.body_html ?? "";
+    const current = editingSection.body_html ?? "";
+    const el = bodyTextareaRef.current;
+
+    if (!el) {
+      setEditingSection({
+        ...editingSection,
+        body_html: `${current}${wrapFn("text")}`,
+      });
+      return;
+    }
+
+    const start = el.selectionStart ?? current.length;
+    const end = el.selectionEnd ?? current.length;
+    const selected = current.slice(start, end) || "text";
+    const inserted = wrapFn(selected);
+    const nextValue =
+      current.slice(0, start) + inserted + current.slice(end);
+
     setEditingSection({
       ...editingSection,
-      body_html: `${val}${tagOpen}text${tagClose}`,
+      body_html: nextValue,
     });
+
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const cursor = start + inserted.length;
+      el.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const insertFormatting = (tagOpen: string, tagClose: string) => {
+    insertAtSelection((selected) => `${tagOpen}${selected}${tagClose}`);
   };
 
   const handleInsertLink = () => {
     const trimmed = linkUrl.trim();
-    if (!trimmed || !editingSection) return;
-    const val = editingSection.body_html ?? "";
-    setEditingSection({
-      ...editingSection,
-      body_html: `${val}<a href="${trimmed}" class="text-indigo-600 underline" target="_blank" rel="noopener noreferrer">link text</a>`,
-    });
+    if (!trimmed) {
+      showToast("Enter a valid URL before inserting a link.", "error");
+      return;
+    }
+    insertAtSelection(
+      (selected) =>
+        `<a href="${trimmed}" class="text-indigo-600 underline" target="_blank" rel="noopener noreferrer">${selected}</a>`
+    );
     setLinkUrl("");
     setShowLinkInput(false);
   };
 
-  // --- SAVE HANDLERS ---
-  const handleSaveSection = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // --- SAVE HANDLERS (WITH CONFIRMATION & 0-ROW CHECK) ---
+  const executeSaveSection = async () => {
     if (!editingSection) return;
     setSaving(true);
     try {
-      const { error } = await supabase
+      const { data: updated, error } = await supabase
         .from("about_sections")
         .update({
-          badge: editingSection.badge,
-          title: editingSection.title,
-          subtitle: editingSection.subtitle,
-          body_html: editingSection.body_html,
+          badge: editingSection.badge?.trim() || "",
+          title: editingSection.title?.trim() || "",
+          subtitle: editingSection.subtitle?.trim() || "",
+          body_html: editingSection.body_html || "",
           updated_at: new Date().toISOString(),
         })
-        .eq("id", editingSection.id);
+        .eq("id", editingSection.id)
+        .select("id");
 
-      if (!error) {
-        setShowSectionModal(false);
-        setShowLinkInput(false);
-        await loadAllAboutData();
-        showToast("Section updated successfully!", "success");
-      } else {
+      if (error) {
         showToast(`Error updating section: ${error.message}`, "error");
+        return;
       }
+      if (!updated || updated.length === 0) {
+        showToast(
+          "No section row was updated. Check Supabase RLS UPDATE policy.",
+          "error"
+        );
+        return;
+      }
+
+      setShowSectionModal(false);
+      setShowLinkInput(false);
+      await loadAllAboutData();
+      showToast("Section updated successfully!", "success");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleSaveEthics = async (e: React.FormEvent) => {
+  const handleSaveSection = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingSection) return;
+    setConfirmState({
+      title: "Save Section Changes?",
+      message: `Save updates to the "${editingSection.section_key}" section?`,
+      confirmLabel: "Save Section",
+      onConfirm: executeSaveSection,
+    });
+  };
+
+  const executeSaveEthics = async () => {
     setSaving(true);
     try {
-      const payload = { ...ethicsForm, updated_at: new Date().toISOString() };
-      const { error } = editingEthics?.id
+      const payload = {
+        point_number: Number(ethicsForm.point_number) || 1,
+        title: ethicsForm.title.trim(),
+        description: ethicsForm.description.trim(),
+        updated_at: new Date().toISOString(),
+      };
+      const res = editingEthics?.id
         ? await supabase
             .from("about_ethics")
             .update(payload)
             .eq("id", editingEthics.id)
-        : await supabase.from("about_ethics").insert([payload]);
+            .select("id")
+        : await supabase.from("about_ethics").insert([payload]).select("id");
 
-      if (!error) {
-        setShowEthicsModal(false);
-        await loadAllAboutData();
-        showToast(
-          editingEthics ? "Ethics point updated!" : "Ethics point added!",
-          "success"
-        );
-      } else {
-        showToast(`Error saving ethics point: ${error.message}`, "error");
+      if (res.error) {
+        showToast(`Error saving ethics point: ${res.error.message}`, "error");
+        return;
       }
+      if (!res.data || res.data.length === 0) {
+        showToast(
+          "0 rows saved. Check Supabase RLS policies on about_ethics.",
+          "error"
+        );
+        return;
+      }
+
+      setShowEthicsModal(false);
+      await loadAllAboutData();
+      showToast(
+        editingEthics ? "Ethics point updated!" : "Ethics point added!",
+        "success"
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const handleSaveValue = async (e: React.FormEvent) => {
+  const handleSaveEthics = (e: React.FormEvent) => {
     e.preventDefault();
+    setConfirmState({
+      title: editingEthics ? "Update Ethics Point?" : "Add Ethics Point?",
+      message: editingEthics
+        ? `Save changes to "${ethicsForm.title.trim()}"?`
+        : `Add "${ethicsForm.title.trim()}" to Ethics Points?`,
+      confirmLabel: editingEthics ? "Save Changes" : "Add Point",
+      onConfirm: executeSaveEthics,
+    });
+  };
+
+  const executeSaveValue = async () => {
     setSaving(true);
     try {
-      const payload = { ...valueForm, updated_at: new Date().toISOString() };
-      const { error } = editingValue?.id
+      const payload = {
+        title: valueForm.title.trim(),
+        description: valueForm.description.trim(),
+        display_order: Number(valueForm.display_order) || 1,
+        updated_at: new Date().toISOString(),
+      };
+      const res = editingValue?.id
         ? await supabase
             .from("about_core_values")
             .update(payload)
             .eq("id", editingValue.id)
-        : await supabase.from("about_core_values").insert([payload]);
+            .select("id")
+        : await supabase
+            .from("about_core_values")
+            .insert([payload])
+            .select("id");
 
-      if (!error) {
-        setShowValueModal(false);
-        await loadAllAboutData();
-        showToast(
-          editingValue ? "Core value updated!" : "Core value added!",
-          "success"
-        );
-      } else {
-        showToast(`Error saving core value: ${error.message}`, "error");
+      if (res.error) {
+        showToast(`Error saving core value: ${res.error.message}`, "error");
+        return;
       }
+      if (!res.data || res.data.length === 0) {
+        showToast(
+          "0 rows saved. Check Supabase RLS policies on about_core_values.",
+          "error"
+        );
+        return;
+      }
+
+      setShowValueModal(false);
+      await loadAllAboutData();
+      showToast(
+        editingValue ? "Core value updated!" : "Core value added!",
+        "success"
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const handleSaveFaculty = async (e: React.FormEvent) => {
+  const handleSaveValue = (e: React.FormEvent) => {
     e.preventDefault();
+    setConfirmState({
+      title: editingValue ? "Update Core Value?" : "Add Core Value?",
+      message: editingValue
+        ? `Save changes to "${valueForm.title.trim()}"?`
+        : `Add "${valueForm.title.trim()}" to Core Values?`,
+      confirmLabel: editingValue ? "Save Changes" : "Add Value",
+      onConfirm: executeSaveValue,
+    });
+  };
+
+  const executeSaveFaculty = async () => {
     setSaving(true);
     try {
       const payload = {
-        name: facultyForm.name,
-        credentials: facultyForm.title,
-        experience: facultyForm.experience,
+        name: facultyForm.name.trim(),
+        credentials: facultyForm.title.trim(),
+        experience: facultyForm.experience.trim(),
         specializations: facultyForm.specsString
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean),
-        linkedin_url: facultyForm.linkedin_url,
-        display_order: facultyForm.display_order || 1,
+        linkedin_url: facultyForm.linkedin_url.trim(),
+        display_order: Number(facultyForm.display_order) || 1,
         updated_at: new Date().toISOString(),
       };
 
-      const { error } = editingFaculty?.id
+      const res = editingFaculty?.id
         ? await supabase
             .from("about_faculty")
             .update(payload)
             .eq("id", editingFaculty.id)
-        : await supabase.from("about_faculty").insert([payload]);
+            .select("id")
+        : await supabase.from("about_faculty").insert([payload]).select("id");
 
-      if (!error) {
-        setShowFacultyModal(false);
-        await loadAllAboutData();
-        showToast(
-          editingFaculty ? "Faculty member updated!" : "Faculty member added!",
-          "success"
-        );
-      } else {
-        showToast(`Error saving faculty: ${error.message}`, "error");
+      if (res.error) {
+        showToast(`Error saving faculty: ${res.error.message}`, "error");
+        return;
       }
+      if (!res.data || res.data.length === 0) {
+        showToast(
+          "0 rows saved. Check Supabase RLS policies on about_faculty.",
+          "error"
+        );
+        return;
+      }
+
+      setShowFacultyModal(false);
+      await loadAllAboutData();
+      showToast(
+        editingFaculty ? "Faculty member updated!" : "Faculty member added!",
+        "success"
+      );
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveFaculty = (e: React.FormEvent) => {
+    e.preventDefault();
+    setConfirmState({
+      title: editingFaculty ? "Update Faculty Member?" : "Add Faculty Member?",
+      message: editingFaculty
+        ? `Save changes for "${facultyForm.name.trim()}"?`
+        : `Add "${facultyForm.name.trim()}" to Elite Faculty?`,
+      confirmLabel: editingFaculty ? "Save Changes" : "Add Member",
+      onConfirm: executeSaveFaculty,
+    });
+  };
+
+  const confirmDelete = (
+    table: "about_ethics" | "about_core_values" | "about_faculty",
+    id: number | string | undefined,
+    label: string,
+    title: string
+  ) => {
+    if (id === undefined) return;
+    setConfirmState({
+      title,
+      message: `Delete "${label}"? This action cannot be undone.`,
+      confirmLabel: "Delete",
+      danger: true,
+      onConfirm: async () => {
+        const { data, error } = await supabase
+          .from(table)
+          .delete()
+          .eq("id", id)
+          .select("id");
+
+        if (error) {
+          showToast(`Failed to delete: ${error.message}`, "error");
+          return;
+        }
+        if (!data || data.length === 0) {
+          showToast(
+            `0 rows deleted. Check Supabase RLS DELETE policy on ${table}.`,
+            "error"
+          );
+          return;
+        }
+
+        await loadAllAboutData();
+        showToast(`"${label}" deleted.`, "success");
+      },
+    });
   };
 
   return (
@@ -534,26 +702,12 @@ export default function AboutTab() {
                       <button
                         type="button"
                         onClick={() =>
-                          setConfirmState({
-                            title: "Delete Ethics Point",
-                            message: `Delete ethics point "${item.title}"?`,
-                            confirmLabel: "Delete",
-                            onConfirm: async () => {
-                              const { error } = await supabase
-                                .from("about_ethics")
-                                .delete()
-                                .eq("id", item.id);
-                              if (error) {
-                                showToast(
-                                  `Failed to delete: ${error.message}`,
-                                  "error"
-                                );
-                              } else {
-                                await loadAllAboutData();
-                                showToast("Ethics point deleted.", "success");
-                              }
-                            },
-                          })
+                          confirmDelete(
+                            "about_ethics",
+                            item.id,
+                            item.title,
+                            "Delete Ethics Point"
+                          )
                         }
                         aria-label={`Delete ethics point ${item.title}`}
                         className="p-2.5 bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 rounded-xl transition-colors cursor-pointer"
@@ -639,26 +793,12 @@ export default function AboutTab() {
                       <button
                         type="button"
                         onClick={() =>
-                          setConfirmState({
-                            title: "Delete Core Value",
-                            message: `Delete core value "${val.title}"?`,
-                            confirmLabel: "Delete",
-                            onConfirm: async () => {
-                              const { error } = await supabase
-                                .from("about_core_values")
-                                .delete()
-                                .eq("id", val.id);
-                              if (error) {
-                                showToast(
-                                  `Failed to delete: ${error.message}`,
-                                  "error"
-                                );
-                              } else {
-                                await loadAllAboutData();
-                                showToast("Core value deleted.", "success");
-                              }
-                            },
-                          })
+                          confirmDelete(
+                            "about_core_values",
+                            val.id,
+                            val.title,
+                            "Delete Core Value"
+                          )
                         }
                         aria-label={`Delete core value ${val.title}`}
                         className="p-2.5 bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 rounded-xl transition-colors cursor-pointer"
@@ -767,26 +907,12 @@ export default function AboutTab() {
                     <button
                       type="button"
                       onClick={() =>
-                        setConfirmState({
-                          title: "Delete Faculty Member",
-                          message: `Delete faculty member "${member.name}"?`,
-                          confirmLabel: "Delete",
-                          onConfirm: async () => {
-                            const { error } = await supabase
-                              .from("about_faculty")
-                              .delete()
-                              .eq("id", member.id);
-                            if (error) {
-                              showToast(
-                                `Failed to delete: ${error.message}`,
-                                "error"
-                              );
-                            } else {
-                              await loadAllAboutData();
-                              showToast("Faculty member deleted.", "success");
-                            }
-                          },
-                        })
+                        confirmDelete(
+                          "about_faculty",
+                          member.id,
+                          member.name,
+                          "Delete Faculty Member"
+                        )
                       }
                       aria-label={`Delete faculty member ${member.name}`}
                       className="p-2.5 bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 rounded-xl transition-colors cursor-pointer"
@@ -898,7 +1024,7 @@ export default function AboutTab() {
                     <button
                       type="button"
                       onClick={() => insertFormatting("<strong>", "</strong>")}
-                      title="Bold"
+                      title="Bold selected text"
                       className="p-1.5 hover:bg-white rounded cursor-pointer"
                     >
                       <Bold className="w-3.5 h-3.5 text-slate-600" />
@@ -906,7 +1032,7 @@ export default function AboutTab() {
                     <button
                       type="button"
                       onClick={() => insertFormatting("<em>", "</em>")}
-                      title="Italic"
+                      title="Italicize selected text"
                       className="p-1.5 hover:bg-white rounded cursor-pointer"
                     >
                       <Italic className="w-3.5 h-3.5 text-slate-600" />
@@ -940,6 +1066,7 @@ export default function AboutTab() {
                   </div>
                 )}
                 <textarea
+                  ref={bodyTextareaRef}
                   id="sec-body"
                   rows={6}
                   value={editingSection.body_html || ""}
@@ -1008,6 +1135,7 @@ export default function AboutTab() {
                   id="eth-num"
                   type="number"
                   required
+                  min={1}
                   value={ethicsForm.point_number}
                   onChange={(e) =>
                     setEthicsForm({
@@ -1144,6 +1272,7 @@ export default function AboutTab() {
                   id="val-order"
                   type="number"
                   required
+                  min={1}
                   value={valueForm.display_order || 1}
                   onChange={(e) =>
                     setValueForm({
@@ -1262,6 +1391,7 @@ export default function AboutTab() {
                     id="fac-order"
                     type="number"
                     required
+                    min={1}
                     value={facultyForm.display_order}
                     onChange={(e) =>
                       setFacultyForm({
@@ -1343,12 +1473,19 @@ export default function AboutTab() {
           className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
         >
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 border border-slate-100">
-            <h3 className="text-lg font-bold text-slate-900">
-              {confirmState.title}
-            </h3>
-            <p className="text-sm text-slate-600 mt-2">
-              {confirmState.message}
-            </p>
+            <div className="flex items-start gap-3">
+              {confirmState.danger && (
+                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+              )}
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  {confirmState.title}
+                </h3>
+                <p className="text-sm text-slate-600 mt-1.5">
+                  {confirmState.message}
+                </p>
+              </div>
+            </div>
             <div className="flex justify-end gap-3 mt-6">
               <button
                 type="button"
@@ -1364,9 +1501,13 @@ export default function AboutTab() {
                   setConfirmState(null);
                   await fn();
                 }}
-                className="px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                className={`px-4 py-2 text-sm font-semibold text-white rounded-lg cursor-pointer ${
+                  confirmState.danger
+                    ? "bg-red-600 hover:bg-red-700"
+                    : "bg-indigo-600 hover:bg-indigo-700"
+                }`}
               >
-                {confirmState.confirmLabel || "Delete"}
+                {confirmState.confirmLabel || "Confirm"}
               </button>
             </div>
           </div>
